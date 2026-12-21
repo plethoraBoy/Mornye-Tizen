@@ -24,13 +24,13 @@ param(
   [string]$FlutterTizenPath = $env:FLUTTER_TIZEN_PATH,
   [string]$TargetArch = $env:TIZEN_TARGET_ARCH,
   [string]$SecurityProfile = $env:TIZEN_SECURITY_PROFILE,
-  [switch]$Debug
+  [switch]$DebugBuild
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-if ($env:MORNYE_TIZEN_DEBUG -eq '1') { $Debug = $true }
+if ($env:MORNYE_TIZEN_DEBUG -eq '1') { $DebugBuild = $true }
 
 # ---- Resolve paths ---------------------------------------------------------
 if (-not $TizenStudioPath) { $TizenStudioPath = 'C:\tizen-studio' }
@@ -43,7 +43,7 @@ $FlutterTizenExe = Join-Path $FlutterTizenPath 'bin\flutter-tizen.bat'
 
 $PackageId = 'com.zarz.mornye'
 $BuildModeLabel = 'release'
-if ($Debug) { $BuildModeLabel = 'debug' }
+if ($DebugBuild) { $BuildModeLabel = 'debug' }
 
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host ' Mornye Tizen TV Build' -ForegroundColor Cyan
@@ -135,11 +135,15 @@ if (-not $SecurityProfile) {
 Write-Host ''
 Write-Host '[7/9] Building Tizen TV TPK...' -ForegroundColor Yellow
 $BuildArgs = @('build', 'tpk', ('--target-arch=' + $TargetArch))
-if ($Debug) { $BuildArgs += '--debug' } else { $BuildArgs += '--release' }
+if ($DebugBuild) { $BuildArgs += '--debug' } else { $BuildArgs += '--release' }
 if ($SecurityProfile) { $BuildArgs += @('-s', $SecurityProfile) }
 
+# flutter-tizen writes advisory lines to stderr; with Stop they would abort.
+$ErrorActionPreference = 'Continue'
 & $FlutterTizenExe @BuildArgs 2>&1 | Write-Host
-if ($LASTEXITCODE -ne 0) {
+$buildExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($buildExit -ne 0) {
   Write-Error 'TPK build failed'
   exit 1
 }
