@@ -29,6 +29,7 @@ import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/platform_bridge.dart';
+import 'package:mornye/services/tizen_platform.dart';
 import 'package:mornye/services/share_intent_service.dart';
 import 'package:mornye/services/cover_cache_manager.dart';
 import 'package:mornye/services/track_artwork_folder.dart';
@@ -72,6 +73,39 @@ import 'package:mornye/widgets/desktop/desktop_window.dart'
 final _log = AppLogger('Main');
 _StartupBenchmark? _startupBenchmark;
 
+/// Shown instead of the app when a native library it needs cannot load on
+/// Tizen. Large, selectable text so the whole report reads from a TV photo.
+class _TizenStartupFailure extends StatelessWidget {
+  const _TizenStartupFailure({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(40),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                message,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Desktop binding: eases mouse wheel notches before they reach the
 /// scrollables (see [DesktopWheelSmoother]).
 class _DesktopBinding extends WidgetsFlutterBinding {
@@ -105,6 +139,24 @@ void main() {
       final binding = isDesktopPlatform && kDesktopWheelSmoothing
           ? _DesktopBinding.ensureInitialized()
           : WidgetsFlutterBinding.ensureInitialized();
+      // Tizen has no compatible native shared_preferences/path_provider
+      // packages; install Dart fallbacks before anything reads prefs, or
+      // the awaited load below aborts startup before runApp.
+      await installTizenPlatformFallbacks();
+      // If the SQLite library cannot load, every database-backed screen
+      // fails later with a transient toast. Show the loader error up front
+      // instead, with the build marker, so a TV screenshot identifies it.
+      if (isTizenPlatform) {
+        final sqliteFailure = await probeTizenSqlite();
+        if (sqliteFailure != null) {
+          runApp(
+            ProviderScope(
+              child: _TizenStartupFailure(message: sqliteFailure),
+            ),
+          );
+          return;
+        }
+      }
       // The preferences plugin answers without an Activity, so on Android
       // the load overlaps the Activity's creation.
       final preferences = SharedPreferences.getInstance();

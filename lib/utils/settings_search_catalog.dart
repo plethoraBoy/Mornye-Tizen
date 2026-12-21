@@ -249,7 +249,7 @@ class SettingsSearchCatalog {
              title: l10n.albumTrackDurationSetting,
              keywords: const ['album', 'time', 'duration', 'length'],
            ),
-           if (!isDesktopPlatform && !isAndroidTv)
+           if (!isDesktopPlatform && !isTvPlatform)
              SettingsSearchEntry(
                icon: Icons.queue_music,
                title: l10n.swipeToQueue,
@@ -776,7 +776,7 @@ class SettingsSearchCatalog {
                  'media player',
                ],
              ),
-             if (!isAndroidTv)
+             if (!isTvPlatform)
                SettingsSearchEntry(
                  icon: Icons.fast_forward_outlined,
                  title: l10n.skipSilence,
@@ -801,7 +801,7 @@ class SettingsSearchCatalog {
            // output is HDMI or a soundbar.
            if ((androidAudio ||
                    spatialAudioPlatform != SpatialAudioPlatform.none) &&
-               !isAndroidTv)
+               !isTvPlatform)
              SettingsSearchEntry(
                icon: Icons.spatial_audio_outlined,
                title: l10n.spatialAudio,

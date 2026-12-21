@@ -236,7 +236,7 @@ Widget buildAppContent(
   if (isDesktopPlatform) {
     appContent = DesktopShortcuts(child: appContent);
   }
-  if (isAndroidTv) {
+  if (isTvPlatform) {
     appContent = ColoredBox(
       color: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
@@ -267,7 +267,7 @@ class _AppMediaQuery extends ConsumerWidget {
     return MediaQuery(
       data: mediaQuery.copyWith(
         displayFeatures: const [],
-        navigationMode: isAndroidTv
+        navigationMode: isTvPlatform
             ? NavigationMode.directional
             : mediaQuery.navigationMode,
       ),

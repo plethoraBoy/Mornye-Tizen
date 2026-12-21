@@ -156,11 +156,13 @@ abstract final class FFmpegOutput {
   static int _tempCounter = 0;
 
   static bool samePath(String first, String second) {
-    final firstPath = File(first).absolute.path;
-    final secondPath = File(second).absolute.path;
-    return Platform.isWindows
-        ? firstPath.toLowerCase() == secondPath.toLowerCase()
-        : firstPath == secondPath;
+    String normalize(String value) {
+      final path = File(value).absolute.path;
+      if (!Platform.isWindows) return path;
+      return path.replaceAll('/', '\\').toLowerCase();
+    }
+
+    return normalize(first) == normalize(second);
   }
 
   // Exclusive creation keeps simultaneous conversions from choosing one name.

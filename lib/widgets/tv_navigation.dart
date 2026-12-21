@@ -54,7 +54,7 @@ class TvFocusable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!isAndroidTv || onPressed == null) return child;
+    if (!isTvPlatform || onPressed == null) return child;
     return Focus(
       onKeyEvent: (node, event) {
         // A nested play/menu button keeps its own action.

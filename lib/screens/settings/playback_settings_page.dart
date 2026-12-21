@@ -1087,7 +1087,7 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage>
                         .setMedia3Engine(value),
                   ),
                   // Phones and tablets only; media3 does the skipping.
-                  if (!isAndroidTv)
+                  if (!isTvPlatform)
                     SettingsSwitchItem(
                       icon: Icons.fast_forward_outlined,
                       title: context.l10n.skipSilence,
@@ -1105,7 +1105,7 @@ class _PlaybackSettingsPageState extends ConsumerState<PlaybackSettingsPage>
                           .setSkipSilence(value),
                     ),
                   // TV output is HDMI or a soundbar, outside the spatializer.
-                  if (!isAndroidTv)
+                  if (!isTvPlatform)
                     const _SpatialAudioItem(
                       platform: SpatialAudioPlatform.android,
                     ),

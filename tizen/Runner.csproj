@@ -1,0 +1,38 @@
+<Project Sdk="Tizen.NET.Sdk/1.1.7">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>tizen90</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(FlutterEmbeddingPath)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FlutterEphemeral Include="flutter\ephemeral\**\*" />
+    <!-- On ARM Tizen the engine is soft-float while the sqlite3 package's
+         prebuilt linux-arm asset is hard-float. When build_tizen_tv stages a
+         soft-float native\lib\libsqlite3.so, prefer it over the ephemeral one. -->
+    <FlutterEphemeral Remove="flutter\ephemeral\lib\libsqlite3.so"
+                      Condition="Exists('native\lib\libsqlite3.so')" />
+    <TizenTpkUserIncludeFiles Include="@(FlutterEphemeral)">
+      <TizenTpkSubDir>%(RecursiveDir)</TizenTpkSubDir>
+    </TizenTpkUserIncludeFiles>
+    <!-- Mornye's Rust backend, cross-compiled for Tizen (see
+         scripts/build_tizen_tv.ps1). Loaded through dart:ffi from the
+         package lib directory. -->
+    <TizenTpkUserIncludeFiles Include="native\lib\libmornye_desktop.so"
+                              Condition="Exists('native\lib\libmornye_desktop.so')">
+      <TizenTpkSubDir>lib</TizenTpkSubDir>
+    </TizenTpkUserIncludeFiles>
+    <!-- The sqlite3 native asset is also packaged through this path: on
+         some TVs the native-assets copy is not installed, while the .NET
+         package files are, and the Dart binding loads it by this path. -->
+    <TizenTpkUserIncludeFiles Include="native\lib\libsqlite3.so"
+                              Condition="Exists('native\lib\libsqlite3.so')">
+      <TizenTpkSubDir>lib</TizenTpkSubDir>
+    </TizenTpkUserIncludeFiles>
+  </ItemGroup>
+
+</Project>

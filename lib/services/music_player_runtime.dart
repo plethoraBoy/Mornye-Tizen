@@ -23,6 +23,7 @@ import 'package:mornye/services/discord_presence_service.dart';
 import 'package:mornye/services/history_database.dart';
 import 'package:mornye/services/download_file_recovery.dart';
 import 'package:mornye/services/library_collections_database.dart';
+import 'package:mornye/services/tizen_playback_deck.dart';
 import 'package:mornye/services/library_database.dart';
 import 'package:mornye/services/listening_statistics.dart';
 import 'package:mornye/services/lastfm/lastfm_service.dart';
@@ -265,6 +266,7 @@ class PlaybackDependencies {
   // (hog mode). Android moves ordinary sources to media3 while its beta
   // engine is on.
   static PlaybackDeck _createDeck(String playerId) {
+    if (isTizenPlatform) return TizenPlaybackDeck(playerId: playerId);
     if (!kMornyeMobileBuild &&
         playbackEngine == PlaybackEngine.mediaKit &&
         MediaKitPlaybackDeck.isAvailable) {

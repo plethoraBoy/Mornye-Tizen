@@ -1,9 +1,10 @@
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/ffmpeg_decryption.dart';
 import 'package:mornye/services/ffmpeg_models.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory directory;
@@ -190,7 +191,7 @@ void main() {
         deleteOriginal: false,
         execute: succeed,
       );
-      expect(result, '${directory.path}/Song (2).flac');
+      expect(result, p.join(directory.path, 'Song (2).flac'));
       expect(await source.readAsString(), 'encrypted');
       expect(await sibling.readAsString(), 'existing');
       expect(await File(result!).readAsString(), 'decrypted');
@@ -278,3 +279,5 @@ void main() {
     },
   );
 }
+
+

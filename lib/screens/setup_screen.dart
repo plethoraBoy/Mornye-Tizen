@@ -90,7 +90,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   bool _isLoading = false;
   int _androidSdkVersion = 0;
 
-  int get _totalSteps => _isDesktop || isAndroidTv
+  int get _totalSteps => _isDesktop || isTvPlatform
       ? 3
       : _androidSdkVersion >= 33
       ? (_asksNearby ? 6 : 5)
@@ -100,7 +100,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   /// and network storage need. Earlier releases allow it without asking.
   bool get _asksNearby =>
       _platform == TargetPlatform.android &&
-      !isAndroidTv &&
+      !isTvPlatform &&
       _androidSdkVersion >= 37;
 
   void _setState(VoidCallback fn) => setState(fn);
@@ -147,7 +147,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
       }
       if (_isDesktop) {
         _selectedDirectory ??= await resolveDesktopDefaultOutputDirectory();
-      } else if (isAndroidTv) {
+      } else if (isTvPlatform) {
         _selectedDirectory ??= await _getDefaultDirectory();
       }
       await _checkInitialPermissions();
@@ -213,7 +213,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   Future<void> _checkInitialPermissions() async {
-    if (isAndroidTv) {
+    if (isTvPlatform) {
       if (mounted) {
         setState(() {
           _storagePermissionGranted = true;
@@ -631,7 +631,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
   }
 
   Future<String> _getDefaultDirectory() async {
-    if (isAndroidTv) {
+    if (isTvPlatform) {
       final appDir = await getApplicationDocumentsDirectory();
       return p.join(appDir.path, desktopOutputFolderName);
     }
@@ -758,7 +758,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
 
     final logicStep = step - 2;
 
-    if (_isDesktop || isAndroidTv) {
+    if (_isDesktop || isTvPlatform) {
       return logicStep == 0 && _selectedDirectory != null;
     }
     if (_androidSdkVersion >= 33) {
@@ -897,8 +897,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen>
             children: [
               _buildWelcomeStep(colorScheme),
               _buildLanguageStep(colorScheme),
-              if (!_isDesktop && !isAndroidTv) _buildStorageStep(colorScheme),
-              if (_androidSdkVersion >= 33 && !isAndroidTv)
+              if (!_isDesktop && !isTvPlatform) _buildStorageStep(colorScheme),
+              if (_androidSdkVersion >= 33 && !isTvPlatform)
                 _buildNotificationStep(colorScheme),
               if (_asksNearby) _buildNearbyStep(colorScheme),
               _buildDirectoryStep(colorScheme),

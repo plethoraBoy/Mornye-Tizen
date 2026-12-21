@@ -19,13 +19,15 @@ final _log = AppLogger('AppSqlite');
 var _ffiDatabaseFactoryInstalled = false;
 
 /// Routes sqflite through FFI and the bundled SQLite on Windows and Linux,
-/// which have no sqflite platform plugin. Mobile and macOS keep the plugin.
-/// Every app database open goes through [openAppDatabase] first, so later
-/// direct `openDatabase` calls also see this factory.
+/// which have no sqflite platform plugin, and on Tizen, whose embedder
+/// reports Linux but ships no sqflite plugin either. Mobile and macOS keep
+/// the plugin. Every app database open goes through [openAppDatabase]
+/// first, so later direct `openDatabase` calls also see this factory.
 void ensureAppDatabaseFactory() {
-  if (_ffiDatabaseFactoryInstalled || !isDesktopPlatform || Platform.isMacOS) {
-    return;
-  }
+  if (_ffiDatabaseFactoryInstalled) return;
+  final useFfi =
+      (isDesktopPlatform && !Platform.isMacOS) || isTizenPlatform;
+  if (!useFfi) return;
   databaseFactory = databaseFactoryFfi;
   _ffiDatabaseFactoryInstalled = true;
 }
