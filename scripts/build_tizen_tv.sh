@@ -14,7 +14,7 @@
 #   TIZEN_STUDIO_PATH   Path to Tizen Studio (default: C:\tizen-studio / ~/tizen-studio)
 #   FLUTTER_TIZEN_PATH  Path to flutter-tizen checkout (default: C:\flutter-tizen / ~/flutter-tizen)
 #   TIZEN_SECURITY_PROFILE  Security profile name for signing
-#   TIZEN_TARGET_ARCH   Target architecture (x64, arm64, arm, x86; default: x64)
+#   TIZEN_TARGET_ARCH   Required target architecture (arm, arm64, x64, or x86)
 #   MORNYE_TIZEN_DEBUG  Set to "1" for debug build (default: release)
 # =============================================================================
 set -euo pipefail
@@ -23,7 +23,7 @@ set -euo pipefail
 PROJECT_ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 TIZEN_STUDIO_PATH="${TIZEN_STUDIO_PATH:-}"
 FLUTTER_TIZEN_PATH="${FLUTTER_TIZEN_PATH:-}"
-TARGET_ARCH="${TIZEN_TARGET_ARCH:-x64}"
+TARGET_ARCH="${TIZEN_TARGET_ARCH:-}"
 SECURITY_PROFILE="${TIZEN_SECURITY_PROFILE:-animestream}"
 DEBUG_BUILD="${MORNYE_TIZEN_DEBUG:-0}"
 
@@ -56,6 +56,11 @@ echo "Build mode   : $([ "$DEBUG_BUILD" = "1" ] && echo debug || echo release)"
 echo "============================================================"
 
 cd "$PROJECT_ROOT"
+
+if [ -z "$TARGET_ARCH" ]; then
+  echo "ERROR: Set TIZEN_TARGET_ARCH explicitly. Use arm or arm64 for a physical Samsung TV; x64 is for the 64-bit emulator." >&2
+  exit 1
+fi
 
 # ---- Step 1: Detect project directory ----------------------------------------
 echo ""
