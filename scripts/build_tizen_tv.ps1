@@ -368,6 +368,21 @@ Write-Host "TPK package : $($Tpk.FullName)"
 Write-Host "TPK size    : $([math]::Round($Tpk.Length / 1MB, 2)) MB"
 
 $TpkRoot = Join-Path $TpkDir 'tpkroot'
+if ($TargetArch -in @('arm', 'arm64')) {
+  $StagedSqlite = Join-Path $NativeLibDir 'libsqlite3.so'
+  $PackagedSqlite = Join-Path $TpkRoot 'lib\libsqlite3.so'
+  if (-not (Test-Path $PackagedSqlite)) {
+    Write-Error "TPK is missing lib/libsqlite3.so for $TargetArch. Expected staged file: $StagedSqlite"
+    exit 1
+  }
+  $StagedSqliteHash = (Get-FileHash -Path $StagedSqlite -Algorithm SHA256).Hash
+  $PackagedSqliteHash = (Get-FileHash -Path $PackagedSqlite -Algorithm SHA256).Hash
+  if ($StagedSqliteHash -ne $PackagedSqliteHash) {
+    Write-Error "SQLite library inside the TPK differs from the Tizen-built library. staged=$StagedSqliteHash packaged=$PackagedSqliteHash"
+    exit 1
+  }
+  Write-Host "TPK SQLite   : $TargetArch library present; SHA-256 matches staged binary" -ForegroundColor Green
+}
 if (Test-Path (Join-Path $TpkRoot 'author-signature.xml')) {
   Write-Host 'Signing     : Author signature present' -ForegroundColor Green
 } else {
