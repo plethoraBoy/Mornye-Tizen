@@ -53,7 +53,7 @@ namespace Runner
             try { _channel?.InvokeMethod("event", message); } catch { }
         }
 
-        private async Task<object> HandleMethodCall(MethodCall call)
+        private object HandleMethodCall(MethodCall call)
         {
             var arguments = call.Arguments as List<object>;
             var playerId = arguments != null && arguments.Count > 0
@@ -64,23 +64,24 @@ namespace Runner
                 switch (call.Method)
                 {
                     case "setSource":
-                        return SetSourceAsync(playerId,
+                        // Preparing takes long; the outcome arrives as events.
+                        _ = SetSourceAsync(playerId,
                             arguments[1] as string,
                             arguments[2] as string == "file");
+                        return null;
                     case "play":
                         if (TryGet(playerId, out var playPlayer)) playPlayer.Start();
-                        return Task.FromResult<object>(null);
+                        return null;
                     case "pause":
                         if (TryGet(playerId, out var pausePlayer)) pausePlayer.Pause();
-                        return Task.FromResult<object>(null);
+                        return null;
                     case "stop":
                         if (TryGet(playerId, out var stopPlayer)) stopPlayer.Stop();
-                        return Task.FromResult<object>(null);
+                        return null;
                     case "seek":
                         if (TryGet(playerId, out var seekPlayer))
                         {
-                            await seekPlayer.SetPlayPositionAsync(
-                                Convert.ToInt32(arguments[1]), true);
+                            _ = SeekAsync(seekPlayer, Convert.ToInt32(arguments[1]));
                         }
                         return null;
                     case "volume":
@@ -88,22 +89,20 @@ namespace Runner
                         {
                             volumePlayer.Volume = Convert.ToSingle(arguments[1]);
                         }
-                        return Task.FromResult<object>(null);
+                        return null;
                     case "position":
-                        return Task.FromResult<object>(
-                            TryGet(playerId, out var posPlayer)
-                                ? (object)(long)posPlayer.GetPlayPosition()
-                                : 0L);
+                        return TryGet(playerId, out var posPlayer)
+                            ? (long)posPlayer.GetPlayPosition()
+                            : 0L;
                     case "duration":
-                        return Task.FromResult<object>(
-                            TryGet(playerId, out var durPlayer)
-                                ? (object)(long)durPlayer.StreamInfo.GetDuration()
-                                : 0L);
+                        return TryGet(playerId, out var durPlayer)
+                            ? (long)durPlayer.StreamInfo.GetDuration()
+                            : 0L;
                     case "dispose":
                         DisposePlayer(playerId);
-                        return Task.FromResult<object>(null);
+                        return null;
                     default:
-                        return Task.FromResult<object>(null);
+                        return null;
                 }
             }
             catch (Exception error)
@@ -113,25 +112,39 @@ namespace Runner
             }
         }
 
+        private async Task SeekAsync(Player player, int positionMs)
+        {
+            try { await player.SetPlayPositionAsync(positionMs, true); }
+            catch (Exception error) { SendEvent(string.Empty, "error", error.Message); }
+        }
+
         private bool TryGet(string playerId, out Player player) =>
             _players.TryGetValue(playerId, out player);
 
         private async Task<object> SetSourceAsync(string playerId, string source, bool isFile)
         {
-            DisposePlayer(playerId);
-            var player = new Player();
-            _players[playerId] = player;
-            player.PlaybackCompleted += (sender, args) =>
-                SendEvent(playerId, "completed");
-            player.ErrorOccurred += (sender, args) =>
-                SendEvent(playerId, "error", args.ToString());
-            var uri = isFile && !source.Contains("://")
-                ? new Uri("file://" + source)
-                : new Uri(source);
-            player.SetSource(new MediaUriSource(uri.ToString()));
-            await player.PrepareAsync();
-            SendEvent(playerId, "duration", (long)player.StreamInfo.GetDuration());
-            SendEvent(playerId, "prepared");
+            try
+            {
+                DisposePlayer(playerId);
+                var player = new Player();
+                _players[playerId] = player;
+                player.PlaybackCompleted += (sender, args) =>
+                    SendEvent(playerId, "completed");
+                player.ErrorOccurred += (sender, args) =>
+                    SendEvent(playerId, "error", args.ToString());
+                var uri = isFile && !source.Contains("://")
+                    ? new Uri("file://" + source)
+                    : new Uri(source);
+                player.SetSource(new MediaUriSource(uri.ToString()));
+                await player.PrepareAsync();
+                SendEvent(playerId, "duration", (long)player.StreamInfo.GetDuration());
+                SendEvent(playerId, "prepared");
+            }
+            catch (Exception error)
+            {
+                SendEvent(playerId, "error", error.Message);
+                DisposePlayer(playerId);
+            }
             return null;
         }
 
