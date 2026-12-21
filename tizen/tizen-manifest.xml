@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest package="com.zarz.mornye" version="5.5.5" api-version="6.0" xmlns="http://tizen.org/ns/packages">
-    <profile name="common"/>
-    <ui-application appid="com.zarz.mornye" exec="Runner.dll" type="dotnet" multiple="false" nodisplay="false" taskmanage="true">
+<manifest package="com.zarz.mornye" version="5.5.5" api-version="8.0" xmlns="http://tizen.org/ns/packages">
+    <profile name="tv"/>
+    <ui-application appid="com.zarz.mornye" exec="Runner.dll" type="dotnet" multiple="false" nodisplay="false" taskmanage="true" launch_mode="single">
         <label>Mornye</label>
         <icon>ic_launcher.png</icon>
         <metadata key="http://tizen.org/metadata/prefer_dotnet_aot" value="true"/>
         <metadata key="http://tizen.org/metadata/prefer_nuget_cache" value="true"/>
     </ui-application>
+    <privileges>
+        <privilege>http://tizen.org/privilege/internet</privilege>
+        <privilege>http://tizen.org/privilege/network.get</privilege>
+        <privilege>http://tizen.org/privilege/externalstorage</privilege>
+    </privileges>
     <feature name="http://tizen.org/feature/screen.size.all"/>
 </manifest>
