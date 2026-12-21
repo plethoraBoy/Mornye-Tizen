@@ -57,8 +57,18 @@ namespace Runner
 
         private object HandleMethodCall(MethodCall call)
         {
-            var arguments = call.Arguments as List<object>;
-            var playerId = arguments != null && arguments.Count > 0
+            // The codec may hand the list over as List<object>, object[] or
+            // another sequence, so collect it instead of casting.
+            var arguments = new List<object>();
+            var raw = call.Arguments;
+            if (!(raw is string) && raw is System.Collections.IEnumerable sequence)
+            {
+                foreach (var item in sequence)
+                {
+                    arguments.Add(item);
+                }
+            }
+            var playerId = arguments.Count > 0
                 ? arguments[0] as string ?? string.Empty
                 : string.Empty;
             try
@@ -68,8 +78,8 @@ namespace Runner
                     case "setSource":
                         // Preparing takes long; the outcome arrives as events.
                         _ = SetSourceAsync(playerId,
-                            arguments[1] as string,
-                            arguments[2] as string == "file");
+                            arguments.Count > 1 ? arguments[1] as string : null,
+                            arguments.Count > 2 && arguments[2] as string == "file");
                         return null;
                     case "play":
                         if (TryGet(playerId, out var playPlayer))
@@ -87,25 +97,31 @@ namespace Runner
                         if (TryGet(playerId, out var stopPlayer)) stopPlayer.Stop();
                         return null;
                     case "seek":
-                        if (TryGet(playerId, out var seekPlayer))
+                        if (arguments.Count > 1 && TryGet(playerId, out var seekPlayer))
                         {
                             _ = SeekAsync(seekPlayer, Convert.ToInt32(arguments[1]));
                         }
                         return null;
                     case "volume":
-                        if (TryGet(playerId, out var volumePlayer))
+                        if (arguments.Count > 1 && TryGet(playerId, out var volumePlayer))
                         {
                             volumePlayer.Volume = Convert.ToSingle(arguments[1]);
                         }
                         return null;
                     case "position":
-                        return TryGet(playerId, out var posPlayer)
-                            ? (long)posPlayer.GetPlayPosition()
-                            : 0L;
+                        if (TryGet(playerId, out var posPlayer) &&
+                            IsPlayable(posPlayer.State))
+                        {
+                            return (long)posPlayer.GetPlayPosition();
+                        }
+                        return 0L;
                     case "duration":
-                        return TryGet(playerId, out var durPlayer)
-                            ? (long)durPlayer.StreamInfo.GetDuration()
-                            : 0L;
+                        if (TryGet(playerId, out var durPlayer) &&
+                            IsPlayable(durPlayer.State))
+                        {
+                            return (long)durPlayer.StreamInfo.GetDuration();
+                        }
+                        return 0L;
                     case "dispose":
                         DisposePlayer(playerId);
                         return null;
@@ -125,6 +141,11 @@ namespace Runner
             try { await player.SetPlayPositionAsync(positionMs, true); }
             catch (Exception error) { SendEvent(string.Empty, "error", error.Message); }
         }
+
+        private static bool IsPlayable(PlayerState state) =>
+            state == PlayerState.Ready ||
+            state == PlayerState.Paused ||
+            state == PlayerState.Playing;
 
         private bool TryGet(string playerId, out Player player) =>
             _players.TryGetValue(playerId, out player);

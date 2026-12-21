@@ -191,14 +191,23 @@ class TizenPlaybackDeck implements PlaybackDeck {
 
   @override
   Future<Duration?> getCurrentPosition() async {
-    final ms = await _channel.invokeMethod<int>('position', [playerId]);
-    return ms == null ? null : Duration(milliseconds: ms);
+    try {
+      final ms = await _channel.invokeMethod<int>('position', [playerId]);
+      return ms == null ? null : Duration(milliseconds: ms);
+    } on PlatformException {
+      // The player may still be preparing; its events report readiness.
+      return null;
+    }
   }
 
   @override
   Future<Duration?> getDuration() async {
-    final ms = await _channel.invokeMethod<int>('duration', [playerId]);
-    return ms == null || ms <= 0 ? null : Duration(milliseconds: ms);
+    try {
+      final ms = await _channel.invokeMethod<int>('duration', [playerId]);
+      return ms == null || ms <= 0 ? null : Duration(milliseconds: ms);
+    } on PlatformException {
+      return null;
+    }
   }
 
   @override
