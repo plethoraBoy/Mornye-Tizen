@@ -18,7 +18,7 @@ import 'package:shared_preferences_platform_interface/types.dart';
 /// implementations are used.
 Future<void> installTizenPlatformFallbacks() async {
   if (!isTizenPlatform) return;
-  final base = await _resolveTizenDataDir();
+  final base = _tizenDataDir = await _resolveTizenDataDir();
   debugPrint(
     '[Tizen] fallbacks: os=${Platform.operatingSystem} '
     'home=${Platform.environment['HOME']} '
@@ -33,25 +33,38 @@ Future<void> installTizenPlatformFallbacks() async {
     File(p.join(base, 'secure_storage.json')),
   );
   ConnectivityPlatform.instance = _TizenConnectivity();
-  tizenNativeDiagnostics
-    ..clear()
-    ..addAll(await _collectNativeDiagnostics(base));
 }
 
-/// What the native library checks found on this device, shown in a startup
-/// dialog while the Tizen port is being validated. Empty elsewhere.
-final List<String> tizenNativeDiagnostics = <String>[];
-
 /// Marks the Tizen build on screen so a screenshot identifies it.
-const String tizenBuildMarker = 'tizen-2026-12-21-a';
+const String tizenBuildMarker = 'tizen-2026-12-21-b';
 
 const String _tizenPackageId = 'com.zarz.mornye';
+
+/// The data directory chosen by [installTizenPlatformFallbacks].
+String? _tizenDataDir;
+
+/// Where Tizen may install the package's native libraries. Tizen 10 installs
+/// under `/opt/usr/apps`; `/opt/usr/globalapps` is the other layout older or
+/// shared packages use. Only one of them exists on a given device.
+const List<String> _tizenLibDirs = [
+  '/opt/usr/apps/$_tizenPackageId/lib',
+  '/opt/usr/globalapps/$_tizenPackageId/lib',
+];
+
+/// The library directory this install actually uses, or null when neither
+/// candidate exists (a broken or not-yet-installed package).
+String? _installedLibDir() {
+  for (final dir in _tizenLibDirs) {
+    if (Directory(dir).existsSync()) return dir;
+  }
+  return null;
+}
 
 /// Opens the SQLite library the app's databases need and looks up a symbol.
 /// Returns null when it loads, or a multi-line diagnostic report when it
 /// does not, so the caller can show it instead of the app.
 Future<String?> probeTizenSqlite() async {
-  const path = '/opt/usr/apps/$_tizenPackageId/lib/libsqlite3.so';
+  final path = p.join(_installedLibDir() ?? _tizenLibDirs.first, 'libsqlite3.so');
   try {
     final library = DynamicLibrary.open(path);
     library.lookup('sqlite3_initialize');
@@ -65,7 +78,7 @@ Future<String?> probeTizenSqlite() async {
       '$error',
       '',
     ];
-    lines.addAll(await _collectNativeDiagnostics(''));
+    lines.addAll(await _collectNativeDiagnostics(_tizenDataDir ?? ''));
     return lines.join('\n');
   }
 }
@@ -74,9 +87,14 @@ Future<String?> probeTizenSqlite() async {
 /// installed package directory, and lists what is actually there.
 Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
   final lines = <String>['resolvedExecutable=${Platform.resolvedExecutable}'];
-  for (final dir in [
-    '/opt/usr/apps/$_tizenPackageId/lib',
-  ]) {
+  final libDir = _installedLibDir();
+  for (final dir in _tizenLibDirs) {
+    if (dir != libDir) {
+      // The other layout simply is not used on this device; that is not an
+      // error and must not read like one in a TV screenshot.
+      lines.add('$dir: not installed here');
+      continue;
+    }
     try {
       final entries = Directory(dir)
           .listSync()
@@ -88,7 +106,11 @@ Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
     }
   }
   for (final name in ['libsqlite3.so', 'libmornye_desktop.so']) {
-    final path = '/opt/usr/apps/$_tizenPackageId/lib/$name';
+    if (libDir == null) {
+      lines.add('$name: package directory not found');
+      continue;
+    }
+    final path = p.join(libDir, name);
     final exists = File(path).existsSync();
     var opened = 'skipped';
     if (exists) {

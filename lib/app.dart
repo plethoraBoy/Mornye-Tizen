@@ -10,7 +10,6 @@ import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/runtime_profile_provider.dart';
 import 'package:mornye/providers/equalizer_provider.dart';
 import 'package:mornye/services/app_navigation_service.dart';
-import 'package:mornye/services/tizen_platform.dart';
 import 'package:mornye/services/app_orientation.dart';
 import 'package:mornye/services/app_status_bar.dart';
 import 'package:mornye/services/link/client/link_client_controller.dart';
@@ -246,52 +245,7 @@ Widget buildAppContent(
       ),
     );
   }
-  // Reports the native library checks on Tizen until the port is validated.
-  if (tizenNativeDiagnostics.isNotEmpty) {
-    appContent = _TizenDiagnosticsDialog(child: appContent);
-  }
   return AndroidKeyboardLifecycle(child: _AppMediaQuery(child: appContent));
-}
-
-/// Shows the collected Tizen native diagnostics once, after the first frame.
-class _TizenDiagnosticsDialog extends StatefulWidget {
-  const _TizenDiagnosticsDialog({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_TizenDiagnosticsDialog> createState() =>
-      _TizenDiagnosticsDialogState();
-}
-
-class _TizenDiagnosticsDialogState extends State<_TizenDiagnosticsDialog> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final navigatorContext = AppNavigationService.rootNavigatorKey.currentContext;
-      if (navigatorContext == null) return;
-      showDialog<void>(
-        context: navigatorContext,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Tizen diagnostics'),
-          content: SingleChildScrollView(
-            child: SelectableText(tizenNativeDiagnostics.join('\n')),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }
 
 /// Treats the display as one continuous surface so bottom sheets and dialogs

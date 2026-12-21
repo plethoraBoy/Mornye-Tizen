@@ -11,6 +11,11 @@
 
   <ItemGroup>
     <FlutterEphemeral Include="flutter\ephemeral\**\*" />
+    <!-- On ARM Tizen the engine is soft-float while the sqlite3 package's
+         prebuilt linux-arm asset is hard-float. When build_tizen_tv stages a
+         soft-float native\lib\libsqlite3.so, prefer it over the ephemeral one. -->
+    <FlutterEphemeral Remove="flutter\ephemeral\lib\libsqlite3.so"
+                      Condition="Exists('native\lib\libsqlite3.so')" />
     <TizenTpkUserIncludeFiles Include="@(FlutterEphemeral)">
       <TizenTpkSubDir>%(RecursiveDir)</TizenTpkSubDir>
     </TizenTpkUserIncludeFiles>

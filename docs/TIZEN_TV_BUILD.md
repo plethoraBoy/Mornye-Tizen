@@ -58,6 +58,27 @@ flutter-tizen on Windows requires .NET SDK 6.0 or later:
 winget install Microsoft.DotNet.SDK.8
 ```
 
+### 5. Native libraries
+
+The build script stages the target-specific native libraries into
+`tizen/native/lib/` before packaging:
+
+- `libmornye_desktop.so` — the Rust backend, taken from
+  `rust_backend/target/<triple>/release/`. Build it first with
+  `scripts/build_rust_backend_tizen.ps1` (Windows) or
+  `scripts/build_rust_backend_tizen.sh` (POSIX). The mapping is
+  `x64` → `x86_64-unknown-linux-gnu`, `arm` → `armv7-unknown-linux-gnueabi`.
+- `libsqlite3.so` (ARM only) — the sqlite3 Dart package's prebuilt linux-arm
+  asset is hard-float (`ld-linux-armhf.so.3`), while the Tizen ARM Flutter
+  engine and Rust backend are soft-float (`ld-linux.so.3`). For `arm` targets
+  the script compiles SQLite from the amalgamation bundled in the Cargo
+  registry's `libsqlite3-sys` crate with Tizen's soft-float GCC 14.2 toolchain
+  and device rootstrap, and refuses to package a hard-float or incomplete
+  library.
+
+Stale `.so` files from a previous architecture are removed automatically, so
+switching between `x64` and `arm` never mixes ABIs.
+
 ## Building
 
 ### PowerShell (Windows)

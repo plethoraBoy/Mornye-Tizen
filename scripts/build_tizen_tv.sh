@@ -59,7 +59,7 @@ cd "$PROJECT_ROOT"
 
 # ---- Step 1: Detect project directory ----------------------------------------
 echo ""
-echo "[1/9] Checking Flutter SDK..."
+echo "[1/10] Checking Flutter SDK..."
 if [ ! -f "$FLUTTER_EXE" ]; then
   echo "ERROR: Flutter SDK not found at $FLUTTER_EXE" >&2
   exit 1
@@ -68,7 +68,7 @@ fi
 
 # ---- Step 2: Check Flutter-Tizen installation --------------------------------
 echo ""
-echo "[2/9] Checking Flutter-Tizen installation..."
+echo "[2/10] Checking Flutter-Tizen installation..."
 if [ ! -f "$FLUTTER_TIZEN_PATH/bin/flutter-tizen" ]; then
   echo "ERROR: flutter-tizen not found at $FLUTTER_TIZEN_PATH" >&2
   exit 1
@@ -77,7 +77,7 @@ fi
 
 # ---- Step 3: Check Tizen Studio ----------------------------------------------
 echo ""
-echo "[3/9] Checking Tizen Studio..."
+echo "[3/10] Checking Tizen Studio..."
 if [ ! -d "$TIZEN_STUDIO_PATH" ]; then
   echo "ERROR: Tizen Studio not found at $TIZEN_STUDIO_PATH" >&2
   exit 1
@@ -88,7 +88,7 @@ fi
 
 # ---- Step 4: Check dependencies ----------------------------------------------
 echo ""
-echo "[4/9] Checking Flutter dependencies..."
+echo "[4/10] Checking Flutter dependencies..."
 export PATH="$FLUTTER_TIZEN_PATH/bin:$PATH"
 flutter-tizen pub get >/dev/null 2>&1 || {
   echo "ERROR: flutter pub get failed" >&2
@@ -98,7 +98,7 @@ echo "Dependencies resolved."
 
 # ---- Step 5: Check Rust backend ----------------------------------------------
 echo ""
-echo "[5/9] Checking Rust backend..."
+echo "[5/10] Checking Rust backend..."
 RUST_BACKEND="$PROJECT_ROOT/rust_backend"
 if [ -f "$RUST_BACKEND/Cargo.toml" ]; then
   echo "Rust backend found at $RUST_BACKEND"
@@ -111,7 +111,7 @@ fi
 
 # ---- Step 6: Check signing configuration -------------------------------------
 echo ""
-echo "[6/9] Checking signing configuration..."
+echo "[6/10] Checking signing configuration..."
 KEYSTORE_DIR="$HOME/tizen-studio-data/keystore"
 AUTHOR_CERT="$KEYSTORE_DIR/author/author.p12"
 if [ -f "$AUTHOR_CERT" ]; then
@@ -122,9 +122,150 @@ else
 fi
 echo "Using security profile: $SECURITY_PROFILE"
 
-# ---- Step 7: Build the TPK ---------------------------------------------------
+# ---- Step 7: Stage native libraries for the target architecture --------------
 echo ""
-echo "[7/9] Building Tizen TV TPK..."
+echo "[7/10] Staging native libraries..."
+NATIVE_LIB_DIR="$PROJECT_ROOT/tizen/native/lib"
+mkdir -p "$NATIVE_LIB_DIR"
+# Drop libraries staged for a previous target so the TPK never mixes ABIs.
+rm -f "$NATIVE_LIB_DIR"/*.so
+
+case "$TARGET_ARCH" in
+  x64)   RUST_TRIPLE="x86_64-unknown-linux-gnu" ;;
+  arm)   RUST_TRIPLE="armv7-unknown-linux-gnueabi" ;;
+  arm64) RUST_TRIPLE="aarch64-unknown-linux-gnu" ;;
+  *)
+    echo "ERROR: Unsupported Tizen target architecture '$TARGET_ARCH' (expected x64, arm, or arm64)." >&2
+    exit 1
+    ;;
+esac
+
+BACKEND_SOURCE="$RUST_BACKEND/target/$RUST_TRIPLE/release/libmornye_desktop.so"
+if [ ! -f "$BACKEND_SOURCE" ]; then
+  echo "ERROR: Rust backend for $TARGET_ARCH not found at $BACKEND_SOURCE." >&2
+  echo "Build it first with scripts/build_rust_backend_tizen.sh $TARGET_ARCH" >&2
+  exit 1
+fi
+cp -f "$BACKEND_SOURCE" "$NATIVE_LIB_DIR/libmornye_desktop.so"
+echo "Rust backend  : $BACKEND_SOURCE"
+
+if [ "$TARGET_ARCH" = "arm" ]; then
+  # The Flutter engine and the Rust backend for Tizen ARM are soft-float
+  # (ld-linux.so.3), but the sqlite3 package's prebuilt linux-arm asset is
+  # hard-float (ld-linux-armhf.so.3). Mixing them aborts at dlopen, so compile
+  # SQLite from the amalgamation bundled with libsqlite3-sys using Tizen's
+  # soft-float cross compiler.
+  ARM_GCC=""
+  ARM_READELF=""
+  ARM_NM=""
+  TOOL_DIR=$(ls -d "$TIZEN_STUDIO_PATH"/tools/arm-linux-gnueabi-gcc-* 2>/dev/null | sort -V | tail -1 || true)
+  if [ -n "$TOOL_DIR" ] && [ -d "$TOOL_DIR" ]; then
+    for suffix in "" ".exe"; do
+      if [ -x "$TOOL_DIR/bin/arm-linux-gnueabi-gcc$suffix" ] || [ -f "$TOOL_DIR/bin/arm-linux-gnueabi-gcc$suffix" ]; then
+        ARM_GCC="$TOOL_DIR/bin/arm-linux-gnueabi-gcc$suffix"
+        ARM_READELF="$TOOL_DIR/bin/arm-linux-gnueabi-readelf$suffix"
+        ARM_NM="$TOOL_DIR/bin/arm-linux-gnueabi-nm$suffix"
+      fi
+    done
+  fi
+  if [ -z "$ARM_GCC" ]; then
+    echo "ERROR: Tizen ARM GCC toolchain not found under $TIZEN_STUDIO_PATH/tools" >&2
+    exit 1
+  fi
+
+  ROOTSTRAP=""
+  for platform in $(ls -d "$TIZEN_STUDIO_PATH"/platforms/tizen-* 2>/dev/null | sort -V -r); do
+    rs=$(ls -d "$platform"/tizen/rootstraps/*device.core 2>/dev/null | head -1 || true)
+    if [ -n "$rs" ] && [ -d "$rs" ]; then
+      ROOTSTRAP="$rs"
+      break
+    fi
+  done
+  if [ -z "$ROOTSTRAP" ]; then
+    echo "ERROR: Tizen device rootstrap not found under $TIZEN_STUDIO_PATH/platforms" >&2
+    exit 1
+  fi
+
+  # Resolve the libsqlite3-sys version used by the Rust backend and find its
+  # bundled SQLite amalgamation in the Cargo registry.
+  SQLITE_VERSION=$(awk '/name = "libsqlite3-sys"/ { getline; gsub(/version = "/, ""); gsub(/"/, ""); print }' "$RUST_BACKEND/Cargo.lock")
+  CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+  SQLITE_SOURCE=$(find "$CARGO_HOME_DIR/registry/src" -maxdepth 2 -type f -path "*/libsqlite3-sys-${SQLITE_VERSION}/sqlite3/sqlite3.c" 2>/dev/null | head -1)
+  if [ -z "$SQLITE_SOURCE" ]; then
+    echo "ERROR: SQLite amalgamation not found in $CARGO_HOME_DIR/registry/src (expected libsqlite3-sys-$SQLITE_VERSION/sqlite3/sqlite3.c). Run a Rust backend build first." >&2
+    exit 1
+  fi
+
+  # Mirrors the sqlite3 Dart package's default defines (description.dart) plus
+  # SQLITE_ENABLE_COLUMN_METADATA, which requires dropping SQLITE_OMIT_DECLTYPE.
+  SQLITE_DEFINES=(
+    SQLITE_ENABLE_DBSTAT_VTAB
+    SQLITE_ENABLE_FTS5
+    SQLITE_ENABLE_RTREE
+    SQLITE_ENABLE_MATH_FUNCTIONS
+    SQLITE_DQS=0
+    SQLITE_DEFAULT_MEMSTATUS=0
+    SQLITE_TEMP_STORE=2
+    SQLITE_MAX_EXPR_DEPTH=0
+    SQLITE_STRICT_SUBTYPE=1
+    SQLITE_OMIT_AUTHORIZATION
+    SQLITE_OMIT_DEPRECATED
+    SQLITE_OMIT_PROGRESS_CALLBACK
+    SQLITE_OMIT_SHARED_CACHE
+    SQLITE_OMIT_TCL_VARIABLE
+    SQLITE_USE_ALLOCA
+    SQLITE_ENABLE_SESSION
+    SQLITE_ENABLE_PREUPDATE_HOOK
+    SQLITE_UNTESTABLE
+    SQLITE_HAVE_ISNAN
+    SQLITE_HAVE_LOCALTIME_R
+    SQLITE_HAVE_LOCALTIME_S
+    SQLITE_HAVE_MALLOC_USABLE_SIZE
+    SQLITE_HAVE_STRCHRNUL
+    SQLITE_ENABLE_COLUMN_METADATA
+    SQLITE_THREADSAFE=1
+  )
+  SQLITE_OUT="$NATIVE_LIB_DIR/libsqlite3.so"
+  SQLITE_TMP="${TMPDIR:-/tmp}/mornye_libsqlite3_arm_$$.so"
+  SQLITE_ARGS=(-shared -fPIC -O2 "--sysroot=$ROOTSTRAP" -Wl,-soname,libsqlite3.so)
+  for define in "${SQLITE_DEFINES[@]}"; do
+    SQLITE_ARGS+=("-D$define")
+  done
+
+  echo "Building soft-float libsqlite3.so from $SQLITE_SOURCE ..."
+  if ! "$ARM_GCC" "${SQLITE_ARGS[@]}" "$SQLITE_SOURCE" -o "$SQLITE_TMP" -lpthread -ldl -lm; then
+    rm -f "$SQLITE_TMP"
+    echo "ERROR: Failed to build soft-float libsqlite3.so for Tizen ARM" >&2
+    exit 1
+  fi
+  mv -f "$SQLITE_TMP" "$SQLITE_OUT"
+
+  # Refuse to package a hard-float or incomplete library.
+  if [ -x "$ARM_READELF" ]; then
+    if ! "$ARM_READELF" -h "$SQLITE_OUT" | grep -q 'soft-float'; then
+      echo "ERROR: libsqlite3.so was not built as soft-float ARM" >&2
+      exit 1
+    fi
+    if "$ARM_READELF" -d "$SQLITE_OUT" | grep -q 'armhf'; then
+      echo "ERROR: libsqlite3.so references the hard-float loader" >&2
+      exit 1
+    fi
+  fi
+  if [ -x "$ARM_NM" ]; then
+    DEFINED=$("$ARM_NM" -D --defined-only "$SQLITE_OUT")
+    for symbol in sqlite3_initialize sqlite3_open_v2 sqlite3session_create sqlite3changeset_apply sqlite3_column_table_name; do
+      if ! printf '%s\n' "$DEFINED" | grep -qw "$symbol"; then
+        echo "ERROR: Soft-float libsqlite3.so is missing required symbol $symbol" >&2
+        exit 1
+      fi
+    done
+  fi
+  echo "SQLite        : soft-float ARM libsqlite3.so staged"
+fi
+
+# ---- Step 8: Build the TPK ---------------------------------------------------
+echo ""
+echo "[8/10] Building Tizen TV TPK..."
 BUILD_ARGS=(build tpk --target-arch="$TARGET_ARCH")
 if [ "$DEBUG_BUILD" = "1" ]; then
   BUILD_ARGS+=(--debug)
@@ -142,7 +283,7 @@ flutter-tizen "${BUILD_ARGS[@]}" 2>&1 || {
 
 # ---- Step 8: Validate the output ---------------------------------------------
 echo ""
-echo "[8/9] Validating TPK output..."
+echo "[9/10] Validating TPK output..."
 TPK_DIR="$PROJECT_ROOT/build/tizen/tpk"
 TPK_FILE=$(ls "$TPK_DIR"/*.tpk 2>/dev/null | head -1)
 if [ -z "$TPK_FILE" ]; then
