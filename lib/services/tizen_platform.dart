@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +33,77 @@ Future<void> installTizenPlatformFallbacks() async {
     File(p.join(base, 'secure_storage.json')),
   );
   ConnectivityPlatform.instance = _TizenConnectivity();
+  tizenNativeDiagnostics
+    ..clear()
+    ..addAll(await _collectNativeDiagnostics(base));
+}
+
+/// What the native library checks found on this device, shown in a startup
+/// dialog while the Tizen port is being validated. Empty elsewhere.
+final List<String> tizenNativeDiagnostics = <String>[];
+
+/// Marks the Tizen build on screen so a screenshot identifies it.
+const String tizenBuildMarker = 'tizen-2026-12-21-a';
+
+const String _tizenPackageId = 'com.zarz.mornye';
+
+/// Opens the SQLite library the app's databases need and looks up a symbol.
+/// Returns null when it loads, or a multi-line diagnostic report when it
+/// does not, so the caller can show it instead of the app.
+Future<String?> probeTizenSqlite() async {
+  const path = '/opt/usr/apps/$_tizenPackageId/lib/libsqlite3.so';
+  try {
+    final library = DynamicLibrary.open(path);
+    library.lookup('sqlite3_initialize');
+    return null;
+  } catch (error) {
+    final lines = <String>[
+      'build: $tizenBuildMarker',
+      'could not load SQLite from',
+      path,
+      '',
+      '$error',
+      '',
+    ];
+    lines.addAll(await _collectNativeDiagnostics(''));
+    return lines.join('\n');
+  }
+}
+
+/// Checks whether the libraries the app needs can be opened from the
+/// installed package directory, and lists what is actually there.
+Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
+  final lines = <String>['resolvedExecutable=${Platform.resolvedExecutable}'];
+  for (final dir in [
+    '/opt/usr/apps/$_tizenPackageId/lib',
+    '/opt/usr/globalapps/$_tizenPackageId/lib',
+  ]) {
+    try {
+      final entries = Directory(dir)
+          .listSync()
+          .map((e) => p.basename(e.path))
+          .join(', ');
+      lines.add('$dir: [$entries]');
+    } catch (error) {
+      lines.add('$dir: $error');
+    }
+  }
+  for (final name in ['libsqlite3.so', 'libmornye_desktop.so']) {
+    final path = '/opt/usr/apps/$_tizenPackageId/lib/$name';
+    final exists = File(path).existsSync();
+    var opened = 'skipped';
+    if (exists) {
+      try {
+        DynamicLibrary.open(path);
+        opened = 'opened';
+      } catch (error) {
+        opened = 'failed: $error';
+      }
+    }
+    lines.add('$name exists=$exists $opened');
+  }
+  lines.add('dataDir=$dataDir');
+  return lines;
 }
 
 /// The app's package ID from tizen/tizen-manifest.xml.

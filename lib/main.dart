@@ -73,6 +73,39 @@ import 'package:mornye/widgets/desktop/desktop_window.dart'
 final _log = AppLogger('Main');
 _StartupBenchmark? _startupBenchmark;
 
+/// Shown instead of the app when a native library it needs cannot load on
+/// Tizen. Large, selectable text so the whole report reads from a TV photo.
+class _TizenStartupFailure extends StatelessWidget {
+  const _TizenStartupFailure({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(40),
+            child: SingleChildScrollView(
+              child: SelectableText(
+                message,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Desktop binding: eases mouse wheel notches before they reach the
 /// scrollables (see [DesktopWheelSmoother]).
 class _DesktopBinding extends WidgetsFlutterBinding {
@@ -110,6 +143,20 @@ void main() {
       // packages; install Dart fallbacks before anything reads prefs, or
       // the awaited load below aborts startup before runApp.
       await installTizenPlatformFallbacks();
+      // If the SQLite library cannot load, every database-backed screen
+      // fails later with a transient toast. Show the loader error up front
+      // instead, with the build marker, so a TV screenshot identifies it.
+      if (isTizenPlatform) {
+        final sqliteFailure = await probeTizenSqlite();
+        if (sqliteFailure != null) {
+          runApp(
+            ProviderScope(
+              child: _TizenStartupFailure(message: sqliteFailure),
+            ),
+          );
+          return;
+        }
+      }
       // The preferences plugin answers without an Activity, so on Android
       // the load overlaps the Activity's creation.
       final preferences = SharedPreferences.getInstance();

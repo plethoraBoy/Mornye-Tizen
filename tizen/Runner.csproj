@@ -21,6 +21,13 @@
                               Condition="Exists('native\lib\libmornye_desktop.so')">
       <TizenTpkSubDir>lib</TizenTpkSubDir>
     </TizenTpkUserIncludeFiles>
+    <!-- The sqlite3 native asset is also packaged through this path: on
+         some TVs the native-assets copy is not installed, while the .NET
+         package files are, and the Dart binding loads it by this path. -->
+    <TizenTpkUserIncludeFiles Include="native\lib\libsqlite3.so"
+                              Condition="Exists('native\lib\libsqlite3.so')">
+      <TizenTpkSubDir>lib</TizenTpkSubDir>
+    </TizenTpkUserIncludeFiles>
   </ItemGroup>
 
 </Project>
