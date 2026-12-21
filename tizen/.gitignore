@@ -10,3 +10,6 @@ tizen_dotnet_project.yaml
 
 # Flutter-tizen dependency information file
 .app.deps.json
+
+# Cross-compiled native libraries staged for packaging
+native/lib/

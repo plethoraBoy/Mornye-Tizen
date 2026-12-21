@@ -42,4 +42,6 @@ abstract class BackendChannel {
 }
 
 BackendChannel get backendChannel =>
-    isDesktopPlatform ? RustFfiBackend.shared : MethodChannelBackend.shared;
+    isDesktopPlatform || isTizenPlatform
+    ? RustFfiBackend.shared
+    : MethodChannelBackend.shared;

@@ -14,6 +14,13 @@
     <TizenTpkUserIncludeFiles Include="@(FlutterEphemeral)">
       <TizenTpkSubDir>%(RecursiveDir)</TizenTpkSubDir>
     </TizenTpkUserIncludeFiles>
+    <!-- Mornye's Rust backend, cross-compiled for Tizen (see
+         scripts/build_tizen_tv.ps1). Loaded through dart:ffi from the
+         package lib directory. -->
+    <TizenTpkUserIncludeFiles Include="native\lib\libmornye_desktop.so"
+                              Condition="Exists('native\lib\libmornye_desktop.so')">
+      <TizenTpkSubDir>lib</TizenTpkSubDir>
+    </TizenTpkUserIncludeFiles>
   </ItemGroup>
 
 </Project>

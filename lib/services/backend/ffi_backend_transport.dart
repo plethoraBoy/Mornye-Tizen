@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mornye/services/backend/native_backend_transport.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:path/path.dart' as p;
 
 /// Absolute library path that takes precedence over the bundled location.
@@ -74,6 +75,19 @@ List<String> desktopBackendLibraryCandidates({
       candidates.add(
         context.join(executableDir, 'lib', 'libmornye_desktop.so'),
       );
+      if (isTizenPlatform) {
+        // Tizen installs the TPK under /opt/usr/apps/<package>/ and the
+        // runner's working directory varies, so the package lib directory
+        // is tried directly as well.
+        candidates.add('/opt/usr/apps/com.zarz.mornye/lib/libmornye_desktop.so');
+        candidates.add(
+          context.join(
+            context.dirname(executableDir),
+            'lib',
+            'libmornye_desktop.so',
+          ),
+        );
+      }
   }
   return candidates;
 }

@@ -236,9 +236,9 @@ class PlatformBridge {
   static bool _backendEventHandlerInstalled = false;
 
   /// The Rust backend answers on Android and iOS through the MethodChannel
-  /// and on desktop through dart:ffi, with plain filesystem paths.
+  /// and on desktop and Tizen through dart:ffi, with plain filesystem paths.
   static bool get supportsCoreBackend =>
-      Platform.isAndroid || Platform.isIOS || isDesktopPlatform;
+      Platform.isAndroid || Platform.isIOS || isDesktopPlatform || isTizenPlatform;
 
   static bool get supportsExtensionSystem => supportsCoreBackend;
 
