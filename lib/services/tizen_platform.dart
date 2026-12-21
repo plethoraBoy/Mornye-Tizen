@@ -76,7 +76,6 @@ Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
   final lines = <String>['resolvedExecutable=${Platform.resolvedExecutable}'];
   for (final dir in [
     '/opt/usr/apps/$_tizenPackageId/lib',
-    '/opt/usr/globalapps/$_tizenPackageId/lib',
   ]) {
     try {
       final entries = Directory(dir)
