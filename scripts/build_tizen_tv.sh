@@ -334,6 +334,23 @@ SHA256=$(sha256sum "$TPK_FILE" | cut -d' ' -f1)
 echo "SHA-256     : $SHA256"
 
 TPK_ROOT="$TPK_DIR/tpkroot"
+if [ "$TARGET_ARCH" = "arm" ] || [ "$TARGET_ARCH" = "arm64" ]; then
+  STAGED_SQLITE="$NATIVE_LIB_DIR/libsqlite3.so"
+  PACKAGED_SQLITE="$TPK_ROOT/lib/libsqlite3.so"
+  if [ ! -f "$PACKAGED_SQLITE" ]; then
+    echo "ERROR: TPK is missing lib/libsqlite3.so for $TARGET_ARCH." >&2
+    echo "Expected staged file: $STAGED_SQLITE" >&2
+    exit 1
+  fi
+  STAGED_SQLITE_SHA=$(sha256sum "$STAGED_SQLITE" | cut -d' ' -f1)
+  PACKAGED_SQLITE_SHA=$(sha256sum "$PACKAGED_SQLITE" | cut -d' ' -f1)
+  if [ "$STAGED_SQLITE_SHA" != "$PACKAGED_SQLITE_SHA" ]; then
+    echo "ERROR: The SQLite library inside the TPK differs from the Tizen-built library." >&2
+    echo "staged=$STAGED_SQLITE_SHA packaged=$PACKAGED_SQLITE_SHA" >&2
+    exit 1
+  fi
+  echo "TPK SQLite   : $TARGET_ARCH library present; SHA-256 matches staged binary"
+fi
 if [ -f "$TPK_ROOT/author-signature.xml" ]; then
   echo "Signing     : Author signature present"
 else
