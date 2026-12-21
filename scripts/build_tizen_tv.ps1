@@ -167,136 +167,171 @@ if (-not (Test-Path $BackendSource)) {
 Copy-Item -Force $BackendSource (Join-Path $NativeLibDir 'libmornye_desktop.so')
 Write-Host "Rust backend  : $BackendSource"
 
-if ($TargetArch -eq 'arm') {
-  # The Flutter engine and the Rust backend for Tizen ARM are soft-float
-  # (ld-linux.so.3), but the sqlite3 package's prebuilt linux-arm asset is
-  # hard-float (ld-linux-armhf.so.3). Mixing them aborts at dlopen, so compile
-  # SQLite from the amalgamation bundled with libsqlite3-sys using Tizen's
-  # soft-float cross compiler.
-  $GccToolDir = Get-ChildItem (Join-Path $TizenStudioPath 'tools') -Directory -Filter 'arm-linux-gnueabi-gcc-*' -ErrorAction SilentlyContinue |
-    Sort-Object { [version](($_.Name -replace '^.*-gcc-', '')) } -Descending | Select-Object -First 1
-  if (-not $GccToolDir) {
-    Write-Error "Tizen ARM GCC toolchain not found under $TizenStudioPath\tools"
+# Build SQLite with the matching Tizen toolchain for BOTH ARM targets.
+# The sqlite3 Dart package's prebuilt Linux ARM assets may not match Tizen's
+# ABI; in particular, 32-bit Tizen ARM uses the soft-float ABI.
+switch ($TargetArch) {
+  'arm' {
+    $ToolPrefix = 'arm-linux-gnueabi'
+    $RootstrapPattern = '*device.core'
+    $ArchLabel = '32-bit ARM soft-float'
+  }
+  'arm64' {
+    $ToolPrefix = 'aarch64-linux-gnu'
+    $RootstrapPattern = '*device64.core'
+    $ArchLabel = '64-bit AArch64'
+  }
+  default {
+    Write-Error "Internal SQLite staging error for target '$TargetArch'."
     exit 1
   }
-  $ArmGcc = Join-Path $GccToolDir.FullName 'bin\arm-linux-gnueabi-gcc.exe'
-  $ArmReadelf = Join-Path $GccToolDir.FullName 'bin\arm-linux-gnueabi-readelf.exe'
-  $ArmNm = Join-Path $GccToolDir.FullName 'bin\arm-linux-gnueabi-nm.exe'
-  if (-not (Test-Path $ArmGcc)) {
-    Write-Error "Tizen ARM GCC not found at $ArmGcc"
-    exit 1
-  }
-
-  $Rootstrap = $null
-  $PlatformDirs = Get-ChildItem (Join-Path $TizenStudioPath 'platforms') -Directory -Filter 'tizen-*' -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^tizen-\d+(\.\d+)*$' } |
-    Sort-Object { [version](($_.Name -replace '^tizen-', '')) } -Descending
-  foreach ($PlatformDir in $PlatformDirs) {
-    $candidate = Get-ChildItem (Join-Path $PlatformDir.FullName 'tizen\rootstraps') -Directory -Filter '*device.core' -ErrorAction SilentlyContinue |
-      Select-Object -First 1
-    if ($candidate) { $Rootstrap = $candidate; break }
-  }
-  if (-not $Rootstrap) {
-    Write-Error "Tizen device rootstrap not found under $TizenStudioPath\platforms"
-    exit 1
-  }
-
-  # Resolve the libsqlite3-sys version used by the Rust backend and find its
-  # bundled SQLite amalgamation in the Cargo registry.
-  $CargoLock = Get-Content (Join-Path $BackendDir 'Cargo.lock') -Raw
-  $SqliteVersion = ''
-  if ($CargoLock -match 'name = "libsqlite3-sys"\r?\nversion = "([^"]+)"') {
-    $SqliteVersion = $Matches[1]
-  }
-  $CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-  $SqliteCandidates = Get-ChildItem (Join-Path $CargoHome 'registry\src') -Directory -ErrorAction SilentlyContinue |
-    ForEach-Object { Get-ChildItem $_.FullName -Directory -Filter 'libsqlite3-sys-*' -ErrorAction SilentlyContinue } |
-    Where-Object { $SqliteVersion -eq '' -or $_.Name -eq "libsqlite3-sys-$SqliteVersion" } |
-    ForEach-Object { Join-Path $_.FullName 'sqlite3\sqlite3.c' } |
-    Where-Object { Test-Path $_ } |
-    Sort-Object -Descending
-  $SqliteSource = $SqliteCandidates | Select-Object -First 1
-  if (-not $SqliteSource) {
-    Write-Error "SQLite amalgamation not found in $CargoHome\registry\src (expected libsqlite3-sys-$SqliteVersion\sqlite3\sqlite3.c). Run a Rust backend build first."
-    exit 1
-  }
-
-  # Mirrors the sqlite3 Dart package's default defines (description.dart) plus
-  # SQLITE_ENABLE_COLUMN_METADATA, which requires dropping SQLITE_OMIT_DECLTYPE.
-  $SqliteDefines = @(
-    'SQLITE_ENABLE_DBSTAT_VTAB',
-    'SQLITE_ENABLE_FTS5',
-    'SQLITE_ENABLE_RTREE',
-    'SQLITE_ENABLE_MATH_FUNCTIONS',
-    'SQLITE_DQS=0',
-    'SQLITE_DEFAULT_MEMSTATUS=0',
-    'SQLITE_TEMP_STORE=2',
-    'SQLITE_MAX_EXPR_DEPTH=0',
-    'SQLITE_STRICT_SUBTYPE=1',
-    'SQLITE_OMIT_AUTHORIZATION',
-    'SQLITE_OMIT_DEPRECATED',
-    'SQLITE_OMIT_PROGRESS_CALLBACK',
-    'SQLITE_OMIT_SHARED_CACHE',
-    'SQLITE_OMIT_TCL_VARIABLE',
-    'SQLITE_USE_ALLOCA',
-    'SQLITE_ENABLE_SESSION',
-    'SQLITE_ENABLE_PREUPDATE_HOOK',
-    'SQLITE_UNTESTABLE',
-    'SQLITE_HAVE_ISNAN',
-    'SQLITE_HAVE_LOCALTIME_R',
-    'SQLITE_HAVE_LOCALTIME_S',
-    'SQLITE_HAVE_MALLOC_USABLE_SIZE',
-    'SQLITE_HAVE_STRCHRNUL',
-    'SQLITE_ENABLE_COLUMN_METADATA',
-    'SQLITE_THREADSAFE=1'
-  )
-  $SqliteOut = Join-Path $NativeLibDir 'libsqlite3.so'
-  $SqliteTmp = Join-Path $env:TEMP ("mornye_libsqlite3_arm_" + $PID + ".so")
-  $SqliteArgs = @('-shared', '-fPIC', '-O2', ("--sysroot=" + $Rootstrap.FullName), '-Wl,-soname,libsqlite3.so')
-  foreach ($define in $SqliteDefines) { $SqliteArgs += ("-D" + $define) }
-  $SqliteArgs += @($SqliteSource, '-o', $SqliteTmp, '-lpthread', '-ldl', '-lm')
-
-  Write-Host "Building soft-float libsqlite3.so from $SqliteSource ..."
-  $ErrorActionPreference = 'Continue'
-  & $ArmGcc @SqliteArgs 2>&1 | Write-Host
-  $sqliteExit = $LASTEXITCODE
-  $ErrorActionPreference = 'Stop'
-  if ($sqliteExit -ne 0 -or -not (Test-Path $SqliteTmp)) {
-    Remove-Item -Force $SqliteTmp -ErrorAction SilentlyContinue
-    Write-Error 'Failed to build soft-float libsqlite3.so for Tizen ARM'
-    exit 1
-  }
-  Move-Item -Force $SqliteTmp $SqliteOut
-
-  # Refuse to package a hard-float or incomplete library.
-  $ErrorActionPreference = 'Continue'
-  if (Test-Path $ArmReadelf) {
-    $ElfHeader = (& $ArmReadelf -h $SqliteOut 2>&1) -join "`n"
-    if ($ElfHeader -notmatch 'soft-float') {
-      $ErrorActionPreference = 'Stop'
-      Write-Error 'libsqlite3.so was not built as soft-float ARM'
-      exit 1
-    }
-    $Needed = (& $ArmReadelf -d $SqliteOut 2>&1) -join "`n"
-    if ($Needed -match 'armhf') {
-      $ErrorActionPreference = 'Stop'
-      Write-Error 'libsqlite3.so references the hard-float loader'
-      exit 1
-    }
-  }
-  if (Test-Path $ArmNm) {
-    $Defined = (& $ArmNm -D --defined-only $SqliteOut 2>&1) -join "`n"
-    foreach ($symbol in @('sqlite3_initialize', 'sqlite3_open_v2', 'sqlite3session_create', 'sqlite3changeset_apply', 'sqlite3_column_table_name')) {
-      if ($Defined -notmatch ('\b' + [regex]::Escape($symbol) + '\b')) {
-        $ErrorActionPreference = 'Stop'
-        Write-Error "Soft-float libsqlite3.so is missing required symbol $symbol"
-        exit 1
-      }
-    }
-  }
-  $ErrorActionPreference = 'Stop'
-  Write-Host 'SQLite        : soft-float ARM libsqlite3.so staged'
 }
+
+$GccToolDir = Get-ChildItem (Join-Path $TizenStudioPath 'tools') -Directory -Filter "$ToolPrefix-gcc-*" -ErrorAction SilentlyContinue |
+  Sort-Object { [version](($_.Name -replace '^.*-gcc-', '')) } -Descending |
+  Select-Object -First 1
+if (-not $GccToolDir) {
+  Write-Error "Tizen $ArchLabel GCC toolchain ($ToolPrefix) not found under $TizenStudioPath\tools"
+  exit 1
+}
+
+$SqliteGcc = Join-Path $GccToolDir.FullName "bin\$ToolPrefix-gcc.exe"
+$SqliteReadelf = Join-Path $GccToolDir.FullName "bin\$ToolPrefix-readelf.exe"
+$SqliteNm = Join-Path $GccToolDir.FullName "bin\$ToolPrefix-nm.exe"
+foreach ($tool in @($SqliteGcc, $SqliteReadelf, $SqliteNm)) {
+  if (-not (Test-Path $tool)) {
+    Write-Error "Required Tizen SQLite build/validation tool not found: $tool"
+    exit 1
+  }
+}
+
+$Rootstrap = $null
+$PlatformDirs = Get-ChildItem (Join-Path $TizenStudioPath 'platforms') -Directory -Filter 'tizen-*' -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -match '^tizen-\d+(\.\d+)*$' } |
+  Sort-Object { [version](($_.Name -replace '^tizen-', '')) } -Descending
+foreach ($PlatformDir in $PlatformDirs) {
+  $RootstrapDir = Join-Path $PlatformDir.FullName 'tizen\rootstraps'
+  $candidate = Get-ChildItem $RootstrapDir -Directory -Filter $RootstrapPattern -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+  if ($candidate) { $Rootstrap = $candidate; break }
+}
+if (-not $Rootstrap) {
+  Write-Error "Tizen $ArchLabel device rootstrap ($RootstrapPattern) not found under $TizenStudioPath\platforms"
+  exit 1
+}
+
+# Resolve the libsqlite3-sys version used by the Rust backend and find its
+# bundled SQLite amalgamation in the Cargo registry.
+$CargoLock = Get-Content (Join-Path $BackendDir 'Cargo.lock') -Raw
+$SqliteVersion = ''
+if ($CargoLock -match 'name = "libsqlite3-sys"\r?\nversion = "([^"]+)"') {
+  $SqliteVersion = $Matches[1]
+}
+$CargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$SqliteCandidates = Get-ChildItem (Join-Path $CargoHome 'registry\src') -Directory -ErrorAction SilentlyContinue |
+  ForEach-Object { Get-ChildItem $_.FullName -Directory -Filter 'libsqlite3-sys-*' -ErrorAction SilentlyContinue } |
+  Where-Object { $SqliteVersion -eq '' -or $_.Name -eq "libsqlite3-sys-$SqliteVersion" } |
+  ForEach-Object { Join-Path $_.FullName 'sqlite3\sqlite3.c' } |
+  Where-Object { Test-Path $_ } |
+  Sort-Object -Descending
+$SqliteSource = $SqliteCandidates | Select-Object -First 1
+if (-not $SqliteSource) {
+  Write-Error "SQLite amalgamation not found in $CargoHome\registry\src (expected libsqlite3-sys-$SqliteVersion\sqlite3\sqlite3.c). Run a Rust backend build first."
+  exit 1
+}
+
+# Mirrors the sqlite3 Dart package's default defines plus
+# SQLITE_ENABLE_COLUMN_METADATA, which requires dropping SQLITE_OMIT_DECLTYPE.
+$SqliteDefines = @(
+  'SQLITE_ENABLE_DBSTAT_VTAB',
+  'SQLITE_ENABLE_FTS5',
+  'SQLITE_ENABLE_RTREE',
+  'SQLITE_ENABLE_MATH_FUNCTIONS',
+  'SQLITE_DQS=0',
+  'SQLITE_DEFAULT_MEMSTATUS=0',
+  'SQLITE_TEMP_STORE=2',
+  'SQLITE_MAX_EXPR_DEPTH=0',
+  'SQLITE_STRICT_SUBTYPE=1',
+  'SQLITE_OMIT_AUTHORIZATION',
+  'SQLITE_OMIT_DEPRECATED',
+  'SQLITE_OMIT_PROGRESS_CALLBACK',
+  'SQLITE_OMIT_SHARED_CACHE',
+  'SQLITE_OMIT_TCL_VARIABLE',
+  'SQLITE_USE_ALLOCA',
+  'SQLITE_ENABLE_SESSION',
+  'SQLITE_ENABLE_PREUPDATE_HOOK',
+  'SQLITE_UNTESTABLE',
+  'SQLITE_HAVE_ISNAN',
+  'SQLITE_HAVE_LOCALTIME_R',
+  'SQLITE_HAVE_LOCALTIME_S',
+  'SQLITE_HAVE_MALLOC_USABLE_SIZE',
+  'SQLITE_HAVE_STRCHRNUL',
+  'SQLITE_ENABLE_COLUMN_METADATA',
+  'SQLITE_THREADSAFE=1'
+)
+$SqliteOut = Join-Path $NativeLibDir 'libsqlite3.so'
+$SqliteTmp = Join-Path $env:TEMP ("mornye_libsqlite3_" + $TargetArch + "_" + $PID + ".so")
+$SqliteArgs = @('-shared', '-fPIC', '-O2', ("--sysroot=" + $Rootstrap.FullName), '-Wl,-soname,libsqlite3.so')
+foreach ($define in $SqliteDefines) { $SqliteArgs += ("-D" + $define) }
+$SqliteArgs += @($SqliteSource, '-o', $SqliteTmp, '-lpthread', '-ldl', '-lm')
+
+Write-Host "Building Tizen $ArchLabel libsqlite3.so from $SqliteSource ..."
+$ErrorActionPreference = 'Continue'
+& $SqliteGcc @SqliteArgs 2>&1 | Write-Host
+$sqliteExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($sqliteExit -ne 0 -or -not (Test-Path $SqliteTmp)) {
+  Remove-Item -Force $SqliteTmp -ErrorAction SilentlyContinue
+  Write-Error "Failed to build libsqlite3.so for Tizen $ArchLabel"
+  exit 1
+}
+Move-Item -Force $SqliteTmp $SqliteOut
+
+# Verify ELF class, machine, ABI and all symbols used by sqlite3 FFI.
+$ErrorActionPreference = 'Continue'
+$ElfHeader = (& $SqliteReadelf -h $SqliteOut 2>&1) -join "`n"
+$readelfExit = $LASTEXITCODE
+$ElfDynamic = (& $SqliteReadelf -d $SqliteOut 2>&1) -join "`n"
+$dynamicExit = $LASTEXITCODE
+$Defined = (& $SqliteNm -D --defined-only $SqliteOut 2>&1) -join "`n"
+$nmExit = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($readelfExit -ne 0 -or $dynamicExit -ne 0 -or $nmExit -ne 0) {
+  Write-Error "ELF validation tools failed for Tizen $ArchLabel libsqlite3.so"
+  exit 1
+}
+
+if ($TargetArch -eq 'arm') {
+  if ($ElfHeader -notmatch 'Machine:\s+ARM') {
+    Write-Error 'libsqlite3.so is not an ARM ELF binary'
+    exit 1
+  }
+  if ($ElfHeader -notmatch 'soft-float') {
+    Write-Error 'libsqlite3.so was not built with the required soft-float ARM ABI'
+    exit 1
+  }
+  if ($ElfDynamic -match 'armhf') {
+    Write-Error 'libsqlite3.so references the incompatible hard-float ARM loader'
+    exit 1
+  }
+} elseif ($TargetArch -eq 'arm64') {
+  if ($ElfHeader -notmatch 'Class:\s+ELF64') {
+    Write-Error 'libsqlite3.so is not ELF64 for Tizen ARM64'
+    exit 1
+  }
+  if ($ElfHeader -notmatch 'Machine:\s+AArch64') {
+    Write-Error 'libsqlite3.so is not an AArch64 ELF binary'
+    exit 1
+  }
+}
+
+foreach ($symbol in @('sqlite3_initialize', 'sqlite3_open_v2', 'sqlite3session_create', 'sqlite3changeset_apply', 'sqlite3_column_table_name')) {
+  if ($Defined -notmatch ('\b' + [regex]::Escape($symbol) + '\b')) {
+    Write-Error "Tizen $ArchLabel libsqlite3.so is missing required symbol $symbol"
+    exit 1
+  }
+}
+Write-Host "SQLite        : Tizen $ArchLabel libsqlite3.so staged and ABI-validated"
 
 # ---- Step 8: Build the TPK -------------------------------------------------
 Write-Host ''
