@@ -36,7 +36,7 @@ Future<void> installTizenPlatformFallbacks() async {
 }
 
 /// Marks the Tizen build on screen so a screenshot identifies it.
-const String tizenBuildMarker = 'tizen-2026-12-21-b';
+const String tizenBuildMarker = 'tizen-2026-12-22-a';
 
 const String _tizenPackageId = 'com.zarz.mornye';
 
