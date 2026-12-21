@@ -1,7 +1,8 @@
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/ffmpeg_support.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory directory;
@@ -11,7 +12,7 @@ void main() {
   tearDown(() async => directory.delete(recursive: true));
 
   Future<File> write(String name, String data) =>
-      File('${directory.path}/$name').writeAsString(data);
+      File(p.join(directory.path, name)).writeAsString(data);
 
   test('an in-place conversion stages without a leading dot', () async {
     final source = await write('song.flac', 'original');
@@ -70,7 +71,7 @@ void main() {
     var missing = false;
     expect(
       await FFmpegOutput.promote(
-        '${directory.path}/missing.opus',
+        p.join(directory.path, 'missing.opus'),
         target.path,
         onMissing: () => missing = true,
         onError: (e) => fail('$e'),
@@ -84,7 +85,7 @@ void main() {
   test('a failed publication restores the original from its backup', () async {
     final target = await write('song.flac', 'original');
     final staging = await write('temp.flac', 'converted');
-    final blocked = await Directory('${directory.path}/blocked.flac').create();
+    final blocked = await Directory(p.join(directory.path, 'blocked.flac')).create();
     await File('${blocked.path}/keep').writeAsString('untouched');
     Object? error;
     var restoredBeforeCallback = false;
@@ -113,7 +114,7 @@ void main() {
   });
 
   test('promotion reports publication errors after staging cleanup', () async {
-    final target = await Directory('${directory.path}/blocked.opus').create();
+    final target = await Directory(p.join(directory.path, 'blocked.opus')).create();
     final original = await File(
       '${target.path}/keep',
     ).writeAsString('original');
@@ -147,7 +148,7 @@ void main() {
     expect(
       await FFmpegOutput.promote(
         temp.path,
-        '${parent.path}/song.opus',
+        p.join(parent.path, 'song.opus'),
         onError: (e) => error = e,
       ),
       isFalse,
@@ -158,3 +159,5 @@ void main() {
     expect(await directory.list().length, 1);
   });
 }
+
+

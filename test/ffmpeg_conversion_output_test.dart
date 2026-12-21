@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mornye/services/ffmpeg_conversion.dart';
 import 'package:mornye/services/ffmpeg_models.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late Directory directory;
@@ -13,7 +14,7 @@ void main() {
   tearDown(() async => directory.delete(recursive: true));
 
   Future<File> input(String name) =>
-      File('${directory.path}/$name').writeAsString('source');
+      File(p.join(directory.path, name)).writeAsString('source');
 
   Future<FFmpegResult> succeed(List<String> arguments) async {
     await File(arguments[arguments.length - 2]).writeAsString('converted');
@@ -23,9 +24,11 @@ void main() {
   test(
     'conversion preserves existing sibling and handles quoted paths',
     () async {
-      final source = await input('Song "live".m4a');
+      // Quotes are illegal in Windows filenames; use a cross-platform tricky name.
+      final tricky = Platform.isWindows ? "Song 'live'" : 'Song "live"';
+      final source = await input('$tricky.m4a');
       final sibling = await File(
-        '${directory.path}/Song "live".flac',
+        p.join(directory.path, '$tricky.flac'),
       ).writeAsString('existing');
       final result = await FFmpegConversion.convertM4aToFlac(
         source.path,
@@ -36,7 +39,7 @@ void main() {
           return succeed(arguments);
         },
       );
-      expect(result, '${directory.path}/Song "live" (2).flac');
+      expect(result, p.join(directory.path, '$tricky (2).flac'));
       expect(await sibling.readAsString(), 'existing');
       expect(await File(result!).readAsString(), 'converted');
       expect(await source.exists(), isFalse);
@@ -205,12 +208,12 @@ void main() {
     () async {
       final source = await input('Song.m4a');
       final sibling = await File(
-        '${directory.path}/Song.flac',
+        p.join(directory.path, 'Song.flac'),
       ).writeAsString('existing');
       final result = await FFmpegConversion.ensureNativeFlacExtension(
         source.path,
       );
-      expect(result, '${directory.path}/Song (2).flac');
+      expect(result, p.join(directory.path, 'Song (2).flac'));
       expect(await sibling.readAsString(), 'existing');
       expect(await File(result).readAsString(), 'source');
       expect(await FFmpegConversion.ensureNativeFlacExtension(result), result);
@@ -260,8 +263,8 @@ void main() {
     final second = await splitCue(source.path, succeed);
 
     expect(await sibling.readAsBytes(), siblingBytes);
-    expect(first, ['${directory.path}/01 - Track (2).flac']);
-    expect(second, ['${directory.path}/01 - Track (3).flac']);
+    expect(first, [p.join(directory.path, '01 - Track (2).flac')]);
+    expect(second, [p.join(directory.path, '01 - Track (3).flac')]);
     expect(await source.readAsBytes(), sourceBytes);
     expect(await File(first!.single).readAsString(), 'converted');
     expect(await File(second!.single).readAsString(), 'converted');
