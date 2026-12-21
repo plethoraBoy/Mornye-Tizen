@@ -45,7 +45,13 @@ class RepoTab extends ConsumerStatefulWidget {
 
 class _RepoTabState extends ConsumerState<RepoTab> {
   final _searchController = TextEditingController();
-  final _repoUrlController = TextEditingController();
+
+  /// Prefilled with the official extension repository so a TV remote user
+  /// can add it with one OK press instead of typing a URL.
+  final _repoUrlController = TextEditingController(
+    text:
+        'https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry.json',
+  );
   Timer? _searchDebounce;
   bool _isInitialized = false;
   List<RepoExtension>? _cachedRawExtensions;

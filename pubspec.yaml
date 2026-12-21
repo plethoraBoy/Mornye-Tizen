@@ -25,9 +25,15 @@ dependencies:
 
 # Storage & Persistence
   shared_preferences: ^2.5.6
+  # Direct: the Tizen fallback store implements its platform interface.
+  shared_preferences_platform_interface: ^2.4.2
+  # Direct: the Tizen path fallback implements its platform interface.
+  path_provider_platform_interface: 2.1.3
   # v11 removes legacy Android readers, breaking users who skip the v10 migration.
   # Keep the compatibility release until old encrypted installs can be migrated.
   flutter_secure_storage: 10.3.4
+  # Direct: the Tizen fallback store implements its platform interface.
+  flutter_secure_storage_platform_interface: ^2.1.1
   mornye_discord:
     path: third_party/mornye_discord
   path_provider: ^2.1.6
@@ -174,7 +180,6 @@ dev_dependencies:
   riverpod_lint: ^3.2.0
   json_serializable: ^6.15.2
   flutter_launcher_icons: ^0.14.4
-  path_provider_platform_interface: 2.1.3
   video_player_platform_interface: 6.9.0
 
 flutter_launcher_icons:

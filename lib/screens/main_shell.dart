@@ -690,8 +690,8 @@ class _MainShellState extends ConsumerState<MainShell>
         currentTabIndex: _currentIndex,
         tabs: _tabs,
       );
-      if (!isAndroidTv) FocusManager.instance.primaryFocus?.unfocus();
-      if (context.isMornye || isAndroidTv) {
+      if (!isTvPlatform) FocusManager.instance.primaryFocus?.unfocus();
+      if (context.isMornye || isTvPlatform) {
         // The glass pill owns the tab transition. Sliding/fading the whole
         // page at the same time continuously invalidates its live backdrop.
         _tabJumpTransitionController.value = 1;
@@ -1270,11 +1270,11 @@ class _MainShellState extends ConsumerState<MainShell>
           child: child,
         );
 
-    final stacked = context.isMornye || isAndroidTv;
+    final stacked = context.isMornye || isTvPlatform;
     final cacheLeaving =
         context.isMornye &&
         !isDesktopPlatform &&
-        !isAndroidTv &&
+        !isTvPlatform &&
         ref.watch(lowEndDeviceProvider);
     final pages = [
       for (var index = 0; index < tabs.length; index++)
@@ -1290,12 +1290,12 @@ class _MainShellState extends ConsumerState<MainShell>
               (index) => LazyTabView(
                 index: index.clamp(0, maxIndex),
                 cacheLeaving: cacheLeaving,
-                preloadKeys: isAndroidTv
+                preloadKeys: isTvPlatform
                     ? const {}
                     : {const ValueKey('tab-search')},
                 // A phone cross-fades its tabs as the platform's music app
                 // does, briefly, so the glass bar's backdrop settles soon.
-                fade: context.isMornye && !isDesktopPlatform && !isAndroidTv
+                fade: context.isMornye && !isDesktopPlatform && !isTvPlatform
                     ? AppMotion.effectsFast(
                         context,
                         const AppMotionSpec(Duration.zero, Curves.linear),
@@ -1346,7 +1346,7 @@ class _MainShellState extends ConsumerState<MainShell>
     // badge counts. It gets the same tab view each time, so none of them
     // rebuilds the shell or the routes of its tabs; pages read them
     // themselves.
-    if (isAndroidTv) {
+    if (isTvPlatform) {
       final body = SelectionOverlayHost(child: pageView);
       final destinations = _navigationDestinations(order);
       return DownloadQueueFeedback(
@@ -1847,7 +1847,7 @@ class _TabNavigatorState extends State<_TabNavigator> {
   Widget build(BuildContext context) {
     return _navigator ??= Navigator(
       key: widget.navigatorKey,
-      routeDirectionalTraversalEdgeBehavior: isAndroidTv
+      routeDirectionalTraversalEdgeBehavior: isTvPlatform
           ? TraversalEdgeBehavior.parentScope
           : TraversalEdgeBehavior.stop,
       observers: [
@@ -1858,7 +1858,7 @@ class _TabNavigatorState extends State<_TabNavigator> {
       ],
       onGenerateInitialRoutes: (_, _) => [
         MaterialPageRoute<void>(
-          requestFocus: !isAndroidTv,
+          requestFocus: !isTvPlatform,
           builder: (_) => widget.child,
         ),
       ],

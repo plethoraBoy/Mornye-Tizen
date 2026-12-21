@@ -1006,7 +1006,7 @@ class AlbumPlayActions extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         spacing: 14,
         children: [
-          if (onDownload != null)
+          if (onDownload != null && downloadsOffered)
             round(
               Icons.download_for_offline_outlined,
               context.l10n.offlineSave,
@@ -1036,11 +1036,11 @@ class AlbumPlayActions extends StatelessWidget {
       );
     }
     return ExpressiveButtonGroup(
-      flexible: {onDownload == null ? 0 : 1},
+      flexible: {onDownload == null || !downloadsOffered ? 0 : 1},
       spacing: tokens.gapMd,
       slotWidth: tokens.minTouchTarget,
       children: [
-        if (onDownload != null)
+        if (onDownload != null && downloadsOffered)
           HeaderCircleButton(
             icon: Icons.download_for_offline_outlined,
             tooltip: context.l10n.offlineSave,
@@ -1096,7 +1096,7 @@ class AlbumPlayActions extends StatelessWidget {
             onPressed: onPlay,
             prominent: true,
           ),
-          if (onDownload != null)
+          if (onDownload != null && downloadsOffered)
             HeaderCircleButton(
               icon: Icons.download_for_offline_outlined,
               tooltip: context.l10n.offlineSave,
@@ -1117,7 +1117,7 @@ class AlbumPlayActions extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 8,
       children: [
-        if (onDownload != null)
+        if (onDownload != null && downloadsOffered)
           HeaderCircleButton(
             icon: Icons.download_for_offline_outlined,
             tooltip: context.l10n.offlineSave,

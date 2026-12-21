@@ -32,7 +32,8 @@ class LibrarySelectionPlaybackActions extends ConsumerWidget {
     final colors = Theme.of(context).colorScheme;
     final showPlayer = ref.watch(playerUiEnabledProvider);
     final actions = <Widget>[
-      if (items.any((item) => networkOfflineOrigin(item) != null))
+      if (downloadsOffered &&
+          items.any((item) => networkOfflineOrigin(item) != null))
         SelectionActionButton(
           icon: Icons.download_for_offline_outlined,
           label: context.l10n.offlineSave,

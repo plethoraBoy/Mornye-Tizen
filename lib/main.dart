@@ -29,6 +29,7 @@ import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/providers/theme_provider.dart';
 import 'package:mornye/services/notification_service.dart';
 import 'package:mornye/services/platform_bridge.dart';
+import 'package:mornye/services/tizen_platform.dart';
 import 'package:mornye/services/share_intent_service.dart';
 import 'package:mornye/services/cover_cache_manager.dart';
 import 'package:mornye/services/track_artwork_folder.dart';
@@ -105,6 +106,10 @@ void main() {
       final binding = isDesktopPlatform && kDesktopWheelSmoothing
           ? _DesktopBinding.ensureInitialized()
           : WidgetsFlutterBinding.ensureInitialized();
+      // Tizen has no compatible native shared_preferences/path_provider
+      // packages; install Dart fallbacks before anything reads prefs, or
+      // the awaited load below aborts startup before runApp.
+      await installTizenPlatformFallbacks();
       // The preferences plugin answers without an Activity, so on Android
       // the load overlaps the Activity's creation.
       final preferences = SharedPreferences.getInstance();

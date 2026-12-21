@@ -7,6 +7,7 @@ import 'package:mornye/providers/extension_provider.dart';
 import 'package:mornye/providers/settings_provider.dart';
 import 'package:mornye/services/library_database.dart';
 import 'package:mornye/services/local_track_redownload_service.dart';
+import 'package:mornye/utils/desktop_platform.dart';
 import 'package:mornye/utils/logger.dart';
 import 'package:mornye/widgets/app_alert_dialog.dart';
 import 'package:mornye/widgets/batch_progress_dialog.dart';
@@ -37,7 +38,8 @@ VoidCallback? redownloadActionFor(
   List<UnifiedLibraryItem> items, {
   VoidCallback? onComplete,
 }) {
-  if (items.length != 1) return null;
+  // Tizen TV is streaming-first: downloads are never offered there.
+  if (!downloadsOffered || items.length != 1) return null;
   final source = redownloadSourceOf(items.single);
   if (source == null) return null;
   return () async {

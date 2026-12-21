@@ -92,7 +92,9 @@ class LibraryTrackSelectionBar extends StatelessWidget {
           ),
         SelectionActionGrid(
           children: [
-            if (onQueueFlac != null && flacEligibleCount > 0)
+            if (onQueueFlac != null &&
+                downloadsOffered &&
+                flacEligibleCount > 0)
               SelectionActionButton(
                 icon: Icons.download_for_offline_outlined,
                 label: '${context.l10n.queueFlacAction} ($flacEligibleCount)',

@@ -190,6 +190,13 @@ class NotificationService {
   }
 
   Future<void> _initialize() async {
+    // Tizen has no notification plugin (the embedder reports Linux, which
+    // would select the D-Bus implementation). TVs show no system
+    // notifications; mark initialized so callers do not retry.
+    if (isTizenPlatform) {
+      _isInitialized = true;
+      return;
+    }
     // Use the notification mark without the adaptive launcher's padding.
     const androidSettings = AndroidInitializationSettings(
       '@drawable/ic_notification_mornye',
@@ -318,6 +325,7 @@ class NotificationService {
     required NotificationDetails details,
     String? payload,
   }) async {
+    if (isTizenPlatform) return;
     if (!await _ensureNotificationPermission()) return;
 
     try {
