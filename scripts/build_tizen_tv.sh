@@ -149,119 +149,155 @@ fi
 cp -f "$BACKEND_SOURCE" "$NATIVE_LIB_DIR/libmornye_desktop.so"
 echo "Rust backend  : $BACKEND_SOURCE"
 
-if [ "$TARGET_ARCH" = "arm" ]; then
-  # The Flutter engine and the Rust backend for Tizen ARM are soft-float
-  # (ld-linux.so.3), but the sqlite3 package's prebuilt linux-arm asset is
-  # hard-float (ld-linux-armhf.so.3). Mixing them aborts at dlopen, so compile
-  # SQLite from the amalgamation bundled with libsqlite3-sys using Tizen's
-  # soft-float cross compiler.
-  ARM_GCC=""
-  ARM_READELF=""
-  ARM_NM=""
-  TOOL_DIR=$(ls -d "$TIZEN_STUDIO_PATH"/tools/arm-linux-gnueabi-gcc-* 2>/dev/null | sort -V | tail -1 || true)
-  if [ -n "$TOOL_DIR" ] && [ -d "$TOOL_DIR" ]; then
-    for suffix in "" ".exe"; do
-      if [ -x "$TOOL_DIR/bin/arm-linux-gnueabi-gcc$suffix" ] || [ -f "$TOOL_DIR/bin/arm-linux-gnueabi-gcc$suffix" ]; then
-        ARM_GCC="$TOOL_DIR/bin/arm-linux-gnueabi-gcc$suffix"
-        ARM_READELF="$TOOL_DIR/bin/arm-linux-gnueabi-readelf$suffix"
-        ARM_NM="$TOOL_DIR/bin/arm-linux-gnueabi-nm$suffix"
-      fi
-    done
-  fi
-  if [ -z "$ARM_GCC" ]; then
-    echo "ERROR: Tizen ARM GCC toolchain not found under $TIZEN_STUDIO_PATH/tools" >&2
+# The sqlite3 Dart package's prebuilt Linux ARM assets do not necessarily
+# match Tizen's ABI (notably 32-bit Tizen ARM is soft-float). Build SQLite
+# from the locked libsqlite3-sys amalgamation with the matching Tizen toolchain
+# for BOTH ARM targets so the packaged library always matches the Flutter
+# engine and the Rust backend.
+case "$TARGET_ARCH" in
+  arm)
+    TOOL_PREFIX="arm-linux-gnueabi"
+    ROOTSTRAP_PATTERN="*device.core"
+    ARCH_LABEL="32-bit ARM soft-float"
+    ;;
+  arm64)
+    TOOL_PREFIX="aarch64-linux-gnu"
+    ROOTSTRAP_PATTERN="*device64.core"
+    ARCH_LABEL="64-bit AArch64"
+    ;;
+  *)
+    echo "ERROR: Internal SQLite staging error for target '$TARGET_ARCH'." >&2
     exit 1
-  fi
+    ;;
+esac
 
-  ROOTSTRAP=""
-  for platform in $(ls -d "$TIZEN_STUDIO_PATH"/platforms/tizen-* 2>/dev/null | sort -V -r); do
-    rs=$(ls -d "$platform"/tizen/rootstraps/*device.core 2>/dev/null | head -1 || true)
-    if [ -n "$rs" ] && [ -d "$rs" ]; then
-      ROOTSTRAP="$rs"
-      break
-    fi
-  done
-  if [ -z "$ROOTSTRAP" ]; then
-    echo "ERROR: Tizen device rootstrap not found under $TIZEN_STUDIO_PATH/platforms" >&2
-    exit 1
-  fi
-
-  # Resolve the libsqlite3-sys version used by the Rust backend and find its
-  # bundled SQLite amalgamation in the Cargo registry.
-  SQLITE_VERSION=$(awk '/name = "libsqlite3-sys"/ { getline; gsub(/version = "/, ""); gsub(/"/, ""); print }' "$RUST_BACKEND/Cargo.lock")
-  CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
-  SQLITE_SOURCE=$(find "$CARGO_HOME_DIR/registry/src" -maxdepth 2 -type f -path "*/libsqlite3-sys-${SQLITE_VERSION}/sqlite3/sqlite3.c" 2>/dev/null | head -1)
-  if [ -z "$SQLITE_SOURCE" ]; then
-    echo "ERROR: SQLite amalgamation not found in $CARGO_HOME_DIR/registry/src (expected libsqlite3-sys-$SQLITE_VERSION/sqlite3/sqlite3.c). Run a Rust backend build first." >&2
-    exit 1
-  fi
-
-  # Mirrors the sqlite3 Dart package's default defines (description.dart) plus
-  # SQLITE_ENABLE_COLUMN_METADATA, which requires dropping SQLITE_OMIT_DECLTYPE.
-  SQLITE_DEFINES=(
-    SQLITE_ENABLE_DBSTAT_VTAB
-    SQLITE_ENABLE_FTS5
-    SQLITE_ENABLE_RTREE
-    SQLITE_ENABLE_MATH_FUNCTIONS
-    SQLITE_DQS=0
-    SQLITE_DEFAULT_MEMSTATUS=0
-    SQLITE_TEMP_STORE=2
-    SQLITE_MAX_EXPR_DEPTH=0
-    SQLITE_STRICT_SUBTYPE=1
-    SQLITE_OMIT_AUTHORIZATION
-    SQLITE_OMIT_DEPRECATED
-    SQLITE_OMIT_PROGRESS_CALLBACK
-    SQLITE_OMIT_SHARED_CACHE
-    SQLITE_OMIT_TCL_VARIABLE
-    SQLITE_USE_ALLOCA
-    SQLITE_ENABLE_SESSION
-    SQLITE_ENABLE_PREUPDATE_HOOK
-    SQLITE_UNTESTABLE
-    SQLITE_HAVE_ISNAN
-    SQLITE_HAVE_LOCALTIME_R
-    SQLITE_HAVE_LOCALTIME_S
-    SQLITE_HAVE_MALLOC_USABLE_SIZE
-    SQLITE_HAVE_STRCHRNUL
-    SQLITE_ENABLE_COLUMN_METADATA
-    SQLITE_THREADSAFE=1
-  )
-  SQLITE_OUT="$NATIVE_LIB_DIR/libsqlite3.so"
-  SQLITE_TMP="${TMPDIR:-/tmp}/mornye_libsqlite3_arm_$$.so"
-  SQLITE_ARGS=(-shared -fPIC -O2 "--sysroot=$ROOTSTRAP" -Wl,-soname,libsqlite3.so)
-  for define in "${SQLITE_DEFINES[@]}"; do
-    SQLITE_ARGS+=("-D$define")
-  done
-
-  echo "Building soft-float libsqlite3.so from $SQLITE_SOURCE ..."
-  if ! "$ARM_GCC" "${SQLITE_ARGS[@]}" "$SQLITE_SOURCE" -o "$SQLITE_TMP" -lpthread -ldl -lm; then
-    rm -f "$SQLITE_TMP"
-    echo "ERROR: Failed to build soft-float libsqlite3.so for Tizen ARM" >&2
-    exit 1
-  fi
-  mv -f "$SQLITE_TMP" "$SQLITE_OUT"
-
-  # Refuse to package a hard-float or incomplete library.
-  if [ -x "$ARM_READELF" ]; then
-    if ! "$ARM_READELF" -h "$SQLITE_OUT" | grep -q 'soft-float'; then
-      echo "ERROR: libsqlite3.so was not built as soft-float ARM" >&2
-      exit 1
-    fi
-    if "$ARM_READELF" -d "$SQLITE_OUT" | grep -q 'armhf'; then
-      echo "ERROR: libsqlite3.so references the hard-float loader" >&2
-      exit 1
-    fi
-  fi
-  if [ -x "$ARM_NM" ]; then
-    DEFINED=$("$ARM_NM" -D --defined-only "$SQLITE_OUT")
-    for symbol in sqlite3_initialize sqlite3_open_v2 sqlite3session_create sqlite3changeset_apply sqlite3_column_table_name; do
-      if ! printf '%s\n' "$DEFINED" | grep -qw "$symbol"; then
-        echo "ERROR: Soft-float libsqlite3.so is missing required symbol $symbol" >&2
-        exit 1
-      fi
-    done
-  fi
-  echo "SQLite        : soft-float ARM libsqlite3.so staged"
+TOOL_DIR=$(ls -d "$TIZEN_STUDIO_PATH"/tools/"$TOOL_PREFIX"-gcc-* 2>/dev/null | sort -V | tail -1 || true)
+if [ -z "$TOOL_DIR" ] || [ ! -d "$TOOL_DIR" ]; then
+  echo "ERROR: Tizen $ARCH_LABEL GCC toolchain ($TOOL_PREFIX) not found under $TIZEN_STUDIO_PATH/tools" >&2
+  exit 1
 fi
+
+SQLITE_GCC=""
+SQLITE_READELF=""
+SQLITE_NM=""
+for suffix in "" ".exe"; do
+  if [ -f "$TOOL_DIR/bin/$TOOL_PREFIX-gcc$suffix" ]; then
+    SQLITE_GCC="$TOOL_DIR/bin/$TOOL_PREFIX-gcc$suffix"
+    SQLITE_READELF="$TOOL_DIR/bin/$TOOL_PREFIX-readelf$suffix"
+    SQLITE_NM="$TOOL_DIR/bin/$TOOL_PREFIX-nm$suffix"
+    break
+  fi
+done
+if [ -z "$SQLITE_GCC" ] || [ ! -f "$SQLITE_READELF" ] || [ ! -f "$SQLITE_NM" ]; then
+  echo "ERROR: Tizen $ARCH_LABEL compiler/readelf/nm tools are incomplete in $TOOL_DIR/bin" >&2
+  exit 1
+fi
+
+ROOTSTRAP=""
+for platform in $(ls -d "$TIZEN_STUDIO_PATH"/platforms/tizen-* 2>/dev/null | sort -V -r); do
+  rs=$(ls -d "$platform"/tizen/rootstraps/$ROOTSTRAP_PATTERN 2>/dev/null | sort -V | tail -1 || true)
+  if [ -n "$rs" ] && [ -d "$rs" ]; then
+    ROOTSTRAP="$rs"
+    break
+  fi
+done
+if [ -z "$ROOTSTRAP" ]; then
+  echo "ERROR: Tizen $ARCH_LABEL device rootstrap ($ROOTSTRAP_PATTERN) not found under $TIZEN_STUDIO_PATH/platforms" >&2
+  exit 1
+fi
+
+# Resolve the libsqlite3-sys version used by the Rust backend and find its
+# bundled SQLite amalgamation in the Cargo registry.
+SQLITE_VERSION=$(awk '/name = "libsqlite3-sys"/ { getline; gsub(/version = "/, ""); gsub(/"/, ""); print }' "$RUST_BACKEND/Cargo.lock")
+CARGO_HOME_DIR="${CARGO_HOME:-$HOME/.cargo}"
+SQLITE_SOURCE=$(find "$CARGO_HOME_DIR/registry/src" -maxdepth 2 -type f -path "*/libsqlite3-sys-${SQLITE_VERSION}/sqlite3/sqlite3.c" 2>/dev/null | head -1)
+if [ -z "$SQLITE_SOURCE" ]; then
+  echo "ERROR: SQLite amalgamation not found in $CARGO_HOME_DIR/registry/src (expected libsqlite3-sys-$SQLITE_VERSION/sqlite3/sqlite3.c). Run a Rust backend build first." >&2
+  exit 1
+fi
+
+# Mirrors the sqlite3 Dart package's default defines plus
+# SQLITE_ENABLE_COLUMN_METADATA, which requires dropping SQLITE_OMIT_DECLTYPE.
+SQLITE_DEFINES=(
+  SQLITE_ENABLE_DBSTAT_VTAB
+  SQLITE_ENABLE_FTS5
+  SQLITE_ENABLE_RTREE
+  SQLITE_ENABLE_MATH_FUNCTIONS
+  SQLITE_DQS=0
+  SQLITE_DEFAULT_MEMSTATUS=0
+  SQLITE_TEMP_STORE=2
+  SQLITE_MAX_EXPR_DEPTH=0
+  SQLITE_STRICT_SUBTYPE=1
+  SQLITE_OMIT_AUTHORIZATION
+  SQLITE_OMIT_DEPRECATED
+  SQLITE_OMIT_PROGRESS_CALLBACK
+  SQLITE_OMIT_SHARED_CACHE
+  SQLITE_OMIT_TCL_VARIABLE
+  SQLITE_USE_ALLOCA
+  SQLITE_ENABLE_SESSION
+  SQLITE_ENABLE_PREUPDATE_HOOK
+  SQLITE_UNTESTABLE
+  SQLITE_HAVE_ISNAN
+  SQLITE_HAVE_LOCALTIME_R
+  SQLITE_HAVE_LOCALTIME_S
+  SQLITE_HAVE_MALLOC_USABLE_SIZE
+  SQLITE_HAVE_STRCHRNUL
+  SQLITE_ENABLE_COLUMN_METADATA
+  SQLITE_THREADSAFE=1
+)
+SQLITE_OUT="$NATIVE_LIB_DIR/libsqlite3.so"
+SQLITE_TMP="${TMPDIR:-/tmp}/mornye_libsqlite3_${TARGET_ARCH}_$$.so"
+SQLITE_ARGS=(-shared -fPIC -O2 "--sysroot=$ROOTSTRAP" -Wl,-soname,libsqlite3.so)
+for define in "${SQLITE_DEFINES[@]}"; do
+  SQLITE_ARGS+=("-D$define")
+done
+
+echo "Building Tizen $ARCH_LABEL libsqlite3.so from $SQLITE_SOURCE ..."
+if ! "$SQLITE_GCC" "${SQLITE_ARGS[@]}" "$SQLITE_SOURCE" -o "$SQLITE_TMP" -lpthread -ldl -lm; then
+  rm -f "$SQLITE_TMP"
+  echo "ERROR: Failed to build libsqlite3.so for Tizen $ARCH_LABEL" >&2
+  exit 1
+fi
+mv -f "$SQLITE_TMP" "$SQLITE_OUT"
+
+# Refuse to package a library with the wrong ELF class, machine, ABI, or API.
+ELF_HEADER=$("$SQLITE_READELF" -h "$SQLITE_OUT")
+ELF_DYNAMIC=$("$SQLITE_READELF" -d "$SQLITE_OUT")
+case "$TARGET_ARCH" in
+  arm)
+    if ! printf '%s\n' "$ELF_HEADER" | grep -q 'Machine:.*ARM'; then
+      echo "ERROR: libsqlite3.so is not an ARM ELF binary" >&2
+      exit 1
+    fi
+    if ! printf '%s\n' "$ELF_HEADER" | grep -q 'soft-float'; then
+      echo "ERROR: libsqlite3.so was not built with the required soft-float ARM ABI" >&2
+      exit 1
+    fi
+    if printf '%s\n' "$ELF_DYNAMIC" | grep -q 'armhf'; then
+      echo "ERROR: libsqlite3.so references the incompatible hard-float ARM loader" >&2
+      exit 1
+    fi
+    ;;
+  arm64)
+    if ! printf '%s\n' "$ELF_HEADER" | grep -q 'Class:.*ELF64'; then
+      echo "ERROR: libsqlite3.so is not an ELF64 binary for Tizen ARM64" >&2
+      exit 1
+    fi
+    if ! printf '%s\n' "$ELF_HEADER" | grep -q 'Machine:.*AArch64'; then
+      echo "ERROR: libsqlite3.so is not an AArch64 ELF binary" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+DEFINED=$("$SQLITE_NM" -D --defined-only "$SQLITE_OUT")
+for symbol in sqlite3_initialize sqlite3_open_v2 sqlite3session_create sqlite3changeset_apply sqlite3_column_table_name; do
+  if ! printf '%s\n' "$DEFINED" | grep -qw "$symbol"; then
+    echo "ERROR: Tizen $ARCH_LABEL libsqlite3.so is missing required symbol $symbol" >&2
+    exit 1
+  fi
+done
+echo "SQLite        : Tizen $ARCH_LABEL libsqlite3.so staged and ABI-validated"
 
 # ---- Step 8: Build the TPK ---------------------------------------------------
 echo ""
