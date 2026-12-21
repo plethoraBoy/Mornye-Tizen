@@ -14,7 +14,7 @@
 #   TIZEN_STUDIO_PATH      Path to Tizen Studio (default: C:\tizen-studio)
 #   FLUTTER_TIZEN_PATH     Path to flutter-tizen checkout (default: C:\flutter-tizen)
 #   TIZEN_SECURITY_PROFILE Security profile name for signing
-#   TIZEN_TARGET_ARCH      Target architecture (x64, arm64, arm, x86; default: x64)
+#   TIZEN_TARGET_ARCH      Required target architecture (arm, arm64, x64, or x86)
 #   MORNYE_TIZEN_DEBUG     Set to 1 for a debug build (default: release)
 # =============================================================================
 [CmdletBinding()]
@@ -35,7 +35,10 @@ if ($env:MORNYE_TIZEN_DEBUG -eq '1') { $DebugBuild = $true }
 # ---- Resolve paths ---------------------------------------------------------
 if (-not $TizenStudioPath) { $TizenStudioPath = 'C:\tizen-studio' }
 if (-not $FlutterTizenPath) { $FlutterTizenPath = 'C:\flutter-tizen' }
-if (-not $TargetArch) { $TargetArch = 'x64' }
+if (-not $TargetArch) {
+  Write-Error 'Set -TargetArch explicitly. Use arm or arm64 for a physical Samsung TV; x64 is for the 64-bit emulator.'
+  exit 1
+}
 
 $FlutterExe = 'C:\flutter\bin\flutter.bat'
 if ($env:FLUTTER_ROOT) { $FlutterExe = Join-Path $env:FLUTTER_ROOT 'bin\flutter.bat' }
@@ -340,7 +343,7 @@ Write-Host '[8/10] Building Tizen TV TPK...' -ForegroundColor Yellow
 # tizen/bin when the architecture switches (e.g. x64 after ARM), which would
 # install a backend of the wrong ELF class. Clean the intermediates first.
 Remove-Item -Recurse -Force (Join-Path $ProjectRoot 'tizen\bin'), (Join-Path $ProjectRoot 'tizen\obj') -ErrorAction SilentlyContinue
-$BuildArgs = @('build', 'tpk', ('--target-arch=' + $TargetArch))
+$BuildArgs = @('build', 'tpk', '--device-profile=tv', ('--target-arch=' + $TargetArch), ('--dart-define=TIZEN_TARGET_ARCH=' + $TargetArch))
 if ($DebugBuild) { $BuildArgs += '--debug' } else { $BuildArgs += '--release' }
 if ($SecurityProfile) { $BuildArgs += @('-s', $SecurityProfile) }
 

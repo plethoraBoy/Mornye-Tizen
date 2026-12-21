@@ -4,6 +4,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:ffi/ffi.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:mornye/utils/desktop_platform.dart';
@@ -36,7 +37,11 @@ Future<void> installTizenPlatformFallbacks() async {
 }
 
 /// Marks the Tizen build on screen so a screenshot identifies it.
-const String tizenBuildMarker = 'tizen-2026-12-22-a';
+const String tizenBuildMarker = 'tizen-2026-12-22-b';
+const String tizenTargetArch = String.fromEnvironment(
+  'TIZEN_TARGET_ARCH',
+  defaultValue: 'not embedded',
+);
 
 const String _tizenPackageId = 'com.zarz.mornye';
 
@@ -61,17 +66,23 @@ String? _installedLibDir() {
 }
 
 /// Opens the SQLite library the app's databases need and looks up a symbol.
-/// Returns null when it loads, or a multi-line diagnostic report when it
-/// does not, so the caller can show it instead of the app.
+/// The direct dlopen probe preserves the loader's own error message, which
+/// Dart's DynamicLibrary.open can reduce to an unhelpful "internal error".
+/// Returns null when the library loads, or a diagnostic report otherwise.
 Future<String?> probeTizenSqlite() async {
   final path = p.join(_installedLibDir() ?? _tizenLibDirs.first, 'libsqlite3.so');
   try {
+    final nativeLoaderError = _nativeDlopenError(path);
+    if (nativeLoaderError != null) {
+      throw StateError('native dlopen: $nativeLoaderError');
+    }
     final library = DynamicLibrary.open(path);
     library.lookup('sqlite3_initialize');
     return null;
   } catch (error) {
     final lines = <String>[
       'build: $tizenBuildMarker',
+      'targetArch: $tizenTargetArch',
       'could not load SQLite from',
       path,
       '',
@@ -83,15 +94,102 @@ Future<String?> probeTizenSqlite() async {
   }
 }
 
+typedef _DlopenNative = Pointer<Void> Function(Pointer<Utf8>, Int32);
+typedef _DlopenDart = Pointer<Void> Function(Pointer<Utf8>, int);
+typedef _DlerrorNative = Pointer<Utf8> Function();
+typedef _DlerrorDart = Pointer<Utf8> Function();
+typedef _DlcloseNative = Int32 Function(Pointer<Void>);
+typedef _DlcloseDart = int Function(Pointer<Void>);
+
+/// Calls libc's loader directly so its error string is captured before it can
+/// be consumed by another FFI call. A null result means dlopen succeeded.
+String? _nativeDlopenError(String path) {
+  Pointer<Utf8>? nativePath;
+  try {
+    final process = DynamicLibrary.process();
+    final dlopen = process.lookupFunction<_DlopenNative, _DlopenDart>(
+      'dlopen',
+    );
+    final dlerror = process.lookupFunction<_DlerrorNative, _DlerrorDart>(
+      'dlerror',
+    );
+    final dlclose = process.lookupFunction<_DlcloseNative, _DlcloseDart>(
+      'dlclose',
+    );
+    nativePath = path.toNativeUtf8();
+    final handle = dlopen(nativePath, 2); // RTLD_NOW
+    if (handle.address == 0) {
+      final error = dlerror();
+      return error.address == 0
+          ? 'dlopen returned NULL without a loader error'
+          : error.toDartString();
+    }
+    dlclose(handle);
+    return null;
+  } catch (_) {
+    // The Tizen runtime may not export loader entry points through the
+    // process handle. In that case let DynamicLibrary.open perform the
+    // authoritative load attempt and report its own error.
+    return null;
+  } finally {
+    if (nativePath != null) calloc.free(nativePath);
+  }
+}
+
+/// Reports the ELF class and machine encoded in a native shared library.
+/// This is read directly from the file and does not attempt to load it.
+Future<String> _elfSummary(String path) async {
+  final file = File(path);
+  if (!await file.exists()) return 'missing';
+  RandomAccessFile? handle;
+  try {
+    handle = await file.open();
+    final bytes = await handle.read(64);
+    if (bytes.length < 20 ||
+        bytes[0] != 0x7f ||
+        bytes[1] != 0x45 ||
+        bytes[2] != 0x4c ||
+        bytes[3] != 0x46) {
+      return 'not an ELF file (${await file.length()} bytes)';
+    }
+    final elfClass = switch (bytes[4]) {
+      1 => 'ELF32',
+      2 => 'ELF64',
+      _ => 'unknown ELF class ${bytes[4]}',
+    };
+    final littleEndian = bytes[5] == 1;
+    final machine = littleEndian
+        ? bytes[18] | (bytes[19] << 8)
+        : (bytes[18] << 8) | bytes[19];
+    final machineName = switch (machine) {
+      3 => 'x86',
+      40 => 'ARM',
+      62 => 'x86_64',
+      183 => 'AArch64',
+      _ => 'machine $machine',
+    };
+    return '$elfClass $machineName (${await file.length()} bytes)';
+  } catch (error) {
+    return 'ELF read failed: $error';
+  } finally {
+    await handle?.close();
+  }
+}
+
 /// Checks whether the libraries the app needs can be opened from the
-/// installed package directory, and lists what is actually there.
+/// installed package directory, and lists their ELF identities.
 Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
-  final lines = <String>['resolvedExecutable=${Platform.resolvedExecutable}'];
+  final lines = <String>[
+    'resolvedExecutable=${Platform.resolvedExecutable}',
+    'operatingSystem=${Platform.operatingSystem}',
+    'operatingSystemVersion=${Platform.operatingSystemVersion}',
+    'dart=${Platform.version}',
+    'targetArch=$tizenTargetArch',
+    'LD_LIBRARY_PATH=${Platform.environment['LD_LIBRARY_PATH'] ?? '(unset)'}',
+  ];
   final libDir = _installedLibDir();
   for (final dir in _tizenLibDirs) {
     if (dir != libDir) {
-      // The other layout simply is not used on this device; that is not an
-      // error and must not read like one in a TV screenshot.
       lines.add('$dir: not installed here');
       continue;
     }
@@ -112,16 +210,22 @@ Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
     }
     final path = p.join(libDir, name);
     final exists = File(path).existsSync();
+    final elf = await _elfSummary(path);
     var opened = 'skipped';
     if (exists) {
       try {
-        DynamicLibrary.open(path);
+        final library = DynamicLibrary.open(path);
+        if (name == 'libsqlite3.so') {
+          library.lookup('sqlite3_initialize');
+        }
         opened = 'opened';
       } catch (error) {
+        final loaderError = _nativeDlopenError(path);
         opened = 'failed: $error';
+        if (loaderError != null) opened += ' | dlerror=$loaderError';
       }
     }
-    lines.add('$name exists=$exists $opened');
+    lines.add('$name exists=$exists elf=$elf $opened');
   }
   lines.add('dataDir=$dataDir');
   return lines;

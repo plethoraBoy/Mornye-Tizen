@@ -145,6 +145,10 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Install unzip for Flutter setup
+        run: choco install unzip -y --no-progress
+        shell: pwsh
+
       - name: Setup Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
@@ -183,7 +187,7 @@ jobs:
 
       - name: Build Tizen TV TPK (debug)
         run: |
-          .\scripts\build_tizen_tv.ps1 -Debug
+          .\scripts\build_tizen_tv.ps1 -Debug -TargetArch arm
         shell: pwsh
 
       - name: Validate TPK output
