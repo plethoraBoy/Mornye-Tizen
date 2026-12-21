@@ -307,7 +307,7 @@ echo "SQLite        : Tizen $ARCH_LABEL libsqlite3.so staged and ABI-validated"
 # ---- Step 8: Build the TPK ---------------------------------------------------
 echo ""
 echo "[8/10] Building Tizen TV TPK..."
-BUILD_ARGS=(build tpk --target-arch="$TARGET_ARCH" "--dart-define=TIZEN_TARGET_ARCH=$TARGET_ARCH")
+BUILD_ARGS=(build tpk --device-profile=tv --target-arch="$TARGET_ARCH" "--dart-define=TIZEN_TARGET_ARCH=$TARGET_ARCH")
 if [ "$DEBUG_BUILD" = "1" ]; then
   BUILD_ARGS+=(--debug)
 else
