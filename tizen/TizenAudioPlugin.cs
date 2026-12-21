@@ -20,6 +20,8 @@ namespace Runner
         private const string ChannelName = "com.zarz.mornye/tizen_audio";
 
         private readonly Dictionary<string, Player> _players = new Dictionary<string, Player>();
+        private readonly HashSet<string> _prepared = new HashSet<string>();
+        private readonly HashSet<string> _pendingPlay = new HashSet<string>();
         private MethodChannel _channel;
 
         public void OnAttachedToEngine(IFlutterPluginBinding binding)
@@ -70,7 +72,13 @@ namespace Runner
                             arguments[2] as string == "file");
                         return null;
                     case "play":
-                        if (TryGet(playerId, out var playPlayer)) playPlayer.Start();
+                        if (TryGet(playerId, out var playPlayer))
+                        {
+                            // A play request can arrive while the source is
+                            // still preparing; it starts once prepared.
+                            if (_prepared.Contains(playerId)) playPlayer.Start();
+                            else _pendingPlay.Add(playerId);
+                        }
                         return null;
                     case "pause":
                         if (TryGet(playerId, out var pausePlayer)) pausePlayer.Pause();
@@ -136,12 +144,23 @@ namespace Runner
                     ? new Uri("file://" + source)
                     : new Uri(source);
                 player.SetSource(new MediaUriSource(uri.ToString()));
+                Console.WriteLine($"[TizenAudio] source set: {uri}");
                 await player.PrepareAsync();
+                Console.WriteLine($"[TizenAudio] prepared, state={player.State}");
+                _prepared.Add(playerId);
                 SendEvent(playerId, "duration", (long)player.StreamInfo.GetDuration());
                 SendEvent(playerId, "prepared");
+                SendEvent(playerId, "state", player.State.ToString());
+                if (_pendingPlay.Remove(playerId))
+                {
+                    player.Start();
+                    Console.WriteLine($"[TizenAudio] started, state={player.State}");
+                    SendEvent(playerId, "state", player.State.ToString());
+                }
             }
             catch (Exception error)
             {
+                Console.WriteLine($"[TizenAudio] setSource failed: {error}");
                 SendEvent(playerId, "error", error.Message);
                 DisposePlayer(playerId);
             }
@@ -150,6 +169,8 @@ namespace Runner
 
         private void DisposePlayer(string playerId)
         {
+            _prepared.Remove(playerId);
+            _pendingPlay.Remove(playerId);
             if (!_players.TryGetValue(playerId, out var player)) return;
             _players.Remove(playerId);
             try { player.Dispose(); } catch { }

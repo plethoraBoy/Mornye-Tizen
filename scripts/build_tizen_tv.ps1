@@ -134,6 +134,10 @@ if (-not $SecurityProfile) {
 # ---- Step 8: Build the TPK -------------------------------------------------
 Write-Host ''
 Write-Host '[7/9] Building Tizen TV TPK...' -ForegroundColor Yellow
+# The incremental .NET build keeps a previously packaged native library in
+# tizen/bin when the architecture switches (e.g. x64 after ARM), which would
+# install a backend of the wrong ELF class. Clean the intermediates first.
+Remove-Item -Recurse -Force (Join-Path $ProjectRoot 'tizen\bin'), (Join-Path $ProjectRoot 'tizen\obj') -ErrorAction SilentlyContinue
 $BuildArgs = @('build', 'tpk', ('--target-arch=' + $TargetArch))
 if ($DebugBuild) { $BuildArgs += '--debug' } else { $BuildArgs += '--release' }
 if ($SecurityProfile) { $BuildArgs += @('-s', $SecurityProfile) }

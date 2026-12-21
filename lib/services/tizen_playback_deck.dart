@@ -40,6 +40,15 @@ class TizenPlaybackDeck implements PlaybackDeck {
     switch (type) {
       case 'prepared':
         _setState(PlaybackDeckState.paused);
+      case 'state':
+        final state = '$value'.toLowerCase();
+        if (state.contains('playing')) {
+          _setState(PlaybackDeckState.playing);
+        } else if (state.contains('paused') || state.contains('ready')) {
+          _setState(PlaybackDeckState.paused);
+        } else if (state.contains('stop') || state.contains('idle')) {
+          _setState(PlaybackDeckState.stopped);
+        }
       case 'duration':
         final ms = (value as num?)?.toInt() ?? 0;
         if (ms > 0) _duration.add(Duration(milliseconds: ms));
