@@ -340,7 +340,7 @@ Write-Host '[8/10] Building Tizen TV TPK...' -ForegroundColor Yellow
 # tizen/bin when the architecture switches (e.g. x64 after ARM), which would
 # install a backend of the wrong ELF class. Clean the intermediates first.
 Remove-Item -Recurse -Force (Join-Path $ProjectRoot 'tizen\bin'), (Join-Path $ProjectRoot 'tizen\obj') -ErrorAction SilentlyContinue
-$BuildArgs = @('build', 'tpk', ('--target-arch=' + $TargetArch))
+$BuildArgs = @('build', 'tpk', ('--target-arch=' + $TargetArch), ('--dart-define=TIZEN_TARGET_ARCH=' + $TargetArch))
 if ($DebugBuild) { $BuildArgs += '--debug' } else { $BuildArgs += '--release' }
 if ($SecurityProfile) { $BuildArgs += @('-s', $SecurityProfile) }
 
