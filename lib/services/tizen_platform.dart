@@ -38,6 +38,10 @@ Future<void> installTizenPlatformFallbacks() async {
 
 /// Marks the Tizen build on screen so a screenshot identifies it.
 const String tizenBuildMarker = 'tizen-2026-12-22-b';
+const String tizenTargetArch = String.fromEnvironment(
+  'TIZEN_TARGET_ARCH',
+  defaultValue: 'not embedded',
+);
 
 const String _tizenPackageId = 'com.zarz.mornye';
 
@@ -78,6 +82,7 @@ Future<String?> probeTizenSqlite() async {
   } catch (error) {
     final lines = <String>[
       'build: $tizenBuildMarker',
+      'targetArch: $tizenTargetArch',
       'could not load SQLite from',
       path,
       '',
@@ -179,6 +184,7 @@ Future<List<String>> _collectNativeDiagnostics(String dataDir) async {
     'operatingSystem=${Platform.operatingSystem}',
     'operatingSystemVersion=${Platform.operatingSystemVersion}',
     'dart=${Platform.version}',
+    'targetArch=$tizenTargetArch',
     'LD_LIBRARY_PATH=${Platform.environment['LD_LIBRARY_PATH'] ?? '(unset)'}',
   ];
   final libDir = _installedLibDir();
