@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:mornye/utils/desktop_platform.dart';
 import 'package:path/path.dart' as p;
@@ -29,6 +31,7 @@ Future<void> installTizenPlatformFallbacks() async {
   FlutterSecureStoragePlatform.instance = _FileSecureStorage(
     File(p.join(base, 'secure_storage.json')),
   );
+  ConnectivityPlatform.instance = _TizenConnectivity();
 }
 
 /// The app's package ID from tizen/tizen-manifest.xml.
@@ -330,4 +333,91 @@ class _FileSecureStorage extends FlutterSecureStoragePlatform {
     cache.clear();
     await _persist();
   }
+}
+
+/// connectivity_plus fallback for Tizen, which has no platform package.
+/// Reads the link state of the network interfaces from /sys/class/net
+/// (Wi-Fi when the interface is wlan*, Ethernet otherwise) and falls back
+/// to a DNS reachability probe when no interface state is readable.
+class _TizenConnectivity extends ConnectivityPlatform {
+  static const Duration _probeTimeout = Duration(seconds: 3);
+
+  static Future<bool> _reachable() async {
+    try {
+      final lookup = InternetAddress.lookup('example.com');
+      final addresses = await lookup.timeout(_probeTimeout);
+      return addresses.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<ConnectivityResult>> _check() async {
+    final results = <ConnectivityResult>{};
+    try {
+      for (final entity in Directory('/sys/class/net').listSync()) {
+        final name = p.basename(entity.path);
+        if (name == 'lo') continue;
+        try {
+          final state = File(
+            p.join(entity.path, 'operstate'),
+          ).readAsStringSync().trim();
+          if (state != 'up') continue;
+          results.add(
+            name.startsWith('wlan')
+                ? ConnectivityResult.wifi
+                : ConnectivityResult.ethernet,
+          );
+        } catch (_) {
+          // Interface without readable state: skip it.
+        }
+      }
+    } catch (_) {
+      // No /sys/class/net: fall through to the reachability probe.
+    }
+    if (results.isEmpty && await _reachable()) {
+      results.add(ConnectivityResult.other);
+    }
+    return results.isEmpty
+        ? const [ConnectivityResult.none]
+        : List<ConnectivityResult>.unmodifiable(results);
+  }
+
+  @override
+  Future<List<ConnectivityResult>> checkConnectivity() => _check();
+
+  @override
+  Stream<List<ConnectivityResult>> get onConnectivityChanged =>
+      Stream<List<ConnectivityResult>>.multi((listener) {
+        var cancelled = false;
+        var checking = false;
+        List<ConnectivityResult>? previous;
+
+        Future<void> check() async {
+          if (cancelled || checking) return;
+          checking = true;
+          try {
+            final current = await _check();
+            if (cancelled) return;
+            if (previous == null ||
+                previous!.length != current.length ||
+                !previous!.toSet().containsAll(current)) {
+              previous = current;
+              listener.add(current);
+            }
+          } finally {
+            checking = false;
+          }
+        }
+
+        final timer = Timer.periodic(
+          const Duration(seconds: 5),
+          (_) => check(),
+        );
+        listener.onCancel = () {
+          cancelled = true;
+          timer.cancel();
+        };
+        check();
+      }, isBroadcast: true);
 }
