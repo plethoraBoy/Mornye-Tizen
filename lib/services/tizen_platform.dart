@@ -121,8 +121,11 @@ String? _nativeDlopenError(String path) {
     }
     dlclose(handle);
     return null;
-  } catch (error) {
-    return 'native loader detail unavailable: $error';
+  } catch (_) {
+    // The Tizen runtime may not export loader entry points through the
+    // process handle. In that case let DynamicLibrary.open perform the
+    // authoritative load attempt and report its own error.
+    return null;
   } finally {
     if (nativePath != null) calloc.free(nativePath);
   }
