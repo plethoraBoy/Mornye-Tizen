@@ -9,6 +9,7 @@ namespace Runner
             base.OnCreate();
 
             GeneratedPluginRegistrant.RegisterPlugins(this);
+            DotnetPluginRegistry.Instance.AddPlugin(new TizenAudioPlugin());
         }
 
         static void Main(string[] args)

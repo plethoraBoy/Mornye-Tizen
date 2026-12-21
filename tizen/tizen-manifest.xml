@@ -13,4 +13,5 @@
         <privilege>http://tizen.org/privilege/externalstorage</privilege>
     </privileges>
     <feature name="http://tizen.org/feature/screen.size.all"/>
+    <feature name="http://tizen.org/feature/multimedia.player"/>
 </manifest>
