@@ -46,7 +46,7 @@ Legend:
 | http | ^1.7.0 | N/A | Pure Dart, works on Tizen |
 | shelf | ^1.4.3 | N/A | Pure Dart |
 | shelf_static | ^1.2.1 | N/A | Pure Dart |
-| connectivity_plus | ^7.3.2 | Partial | No compatible `connectivity_plus_tizen`. Network reachability needs Tizen native implementation. |
+| connectivity_plus | ^7.3.2 | Verified | Dart fallback in `lib/services/tizen_platform.dart` reads `/sys/class/net` (Wi-Fi/Ethernet) with a DNS probe and polls for changes. |
 | crypto | ^3.0.8 | N/A | Pure Dart |
 | bonsoir | ^7.1.6 | Partial | mDNS/discovery — may not work on Tizen TV; verify |
 | archive | ^4.6.0 | N/A | Pure Dart |
@@ -101,7 +101,7 @@ Legend:
 | Dependency | Version | Tizen status | Action |
 |------------|---------|-------------|--------|
 | flutter_local_notifications | ^23.2.0 | Unsupported | Notifications not applicable to TV |
-| audioplayers | ^6.8.1 | Partial | No `audioplayers_tizen` version compatible with ^6.8.1. Needs Tizen-native audio engine. |
+| audioplayers | ^6.8.1 | Replaced on Tizen | Tizen TV uses a native engine instead: `tizen/TizenAudioPlugin.cs` (Tizen.Multimedia.Player) driven by `lib/services/tizen_playback_deck.dart`. No compatible `audioplayers_tizen` exists for ^6.8.1. |
 | audio_service | path | Partial | Custom fork; needs Tizen platform implementation |
 | audio_session | ^0.2.4 | Unsupported | Mobile audio session API; not applicable to TV |
 | app_links | ^7.2.2 | Unsupported | Deep links not applicable to TV |
