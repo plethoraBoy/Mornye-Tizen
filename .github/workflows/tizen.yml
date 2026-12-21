@@ -187,7 +187,7 @@ jobs:
 
       - name: Build Tizen TV TPK (debug)
         run: |
-          .\scripts\build_tizen_tv.ps1 -Debug
+          .\scripts\build_tizen_tv.ps1 -Debug -TargetArch arm
         shell: pwsh
 
       - name: Validate TPK output
