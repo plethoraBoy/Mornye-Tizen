@@ -464,9 +464,6 @@ void main() {
       await tester.pumpWidget(app(repo, const RepoTab()));
       await _settle(tester);
 
-      // The form starts prefilled with the official repository; clearing it
-      // brings back the empty-address guidance.
-      await tester.enterText(find.byType(EditableText), '');
       await tester.tap(find.text('Add Repository'));
       await _settle(tester);
       expect(find.text('Enter the repository address first'), findsOneWidget);
